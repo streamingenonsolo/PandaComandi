@@ -1,0 +1,12 @@
+{
+  "name": "PandaComandi",
+  "short_name": "PandaComandi",
+  "description": "Playlist, preferiti, radio e avvio automatico per PandaDrive.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#111010",
+  "theme_color": "#111010",
+  "lang": "it"
+}

@@ -1,0 +1,20 @@
+rules_version = '2';
+
+// Regole per PandaDrive / PandaComandi.
+// Struttura: pandadrive/{uid}  → un solo documento per utente.
+// Solo l'utente autenticato con quello uid può leggerlo e scriverlo.
+// PandaDrive in auto usa lo stesso account (email/password), quindi stesso uid.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /pandadrive/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Tutto il resto è chiuso.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
