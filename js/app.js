@@ -1,4 +1,4 @@
-import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=3';
+import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=4';
 import { firebaseConfig } from './firebase-config.js?v=3';
 import { searchSongs, hasKey, cacheStats, clearCache } from './youtube.js?v=3';
 import { searchCity } from './weather.js?v=3';
@@ -379,8 +379,11 @@ function bootView() {
   return `
   <section class="card">
     <h2>All'accensione</h2>
-    <div class="seg">${seg('resume', 'Riprendi')}${seg('playlist', 'Playlist')}${seg('radio', 'Radio')}</div>
+    <div class="seg">${seg('resume', 'Riprendi')}${seg('favorites', 'Preferiti')}${seg('history', 'Cronologia')}${seg('playlist', 'Playlist')}${seg('radio', 'Radio')}${seg('none', 'Spento')}</div>
     ${s.bootMode === 'resume' ? '<p class="muted">PandaDrive riparte dall\'ultimo brano ascoltato, come fa oggi.</p>' : ''}
+    ${s.bootMode === 'favorites' ? (store.data.favorites.length ? '<p class="muted">All\'accensione parte il primo dei tuoi preferiti.</p>' : warn('Non hai ancora preferiti: partirà l\'ultimo brano.')) : ''}
+    ${s.bootMode === 'history' ? (store.data.history.length ? '<p class="muted">All\'accensione riparte dall\'ultimo brano della cronologia.</p>' : warn('La cronologia è vuota: partirà l\'ultimo brano.')) : ''}
+    ${s.bootMode === 'none' ? '<p class="muted">All\'accensione il player resta spento: niente musica e niente radio.</p>' : ''}
     ${s.bootMode === 'playlist' && !chosen ? warn('Scegli una playlist qui sotto: senza scelta partirà l\'ultimo brano.') : ''}
     ${s.bootMode === 'radio' && !stations.length && !catalog.length ? warn('Non hai ancora radio: aggiungine una dalla scheda Radio.') : ''}
   </section>

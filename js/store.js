@@ -10,7 +10,7 @@ export function emptyData() {
     updatedAt: 0,
     settings: {
       volume: 80,
-      bootMode: 'resume',      // 'resume' | 'playlist' | 'radio'
+      bootMode: 'resume',      // 'resume' | 'favorites' | 'history' | 'playlist' | 'radio' | 'none'
       bootPlaylistId: null,
       bootTrackId: null,
       bootStationId: null,
