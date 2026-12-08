@@ -1,4 +1,4 @@
-import { firebaseConfig, IS_CONFIGURED, ROOT } from './firebase-config.js';
+import { firebaseConfig, IS_CONFIGURED, ROOT } from './firebase-config.js?v=3';
 
 const CDN = 'https://www.gstatic.com/firebasejs/10.12.2';
 const DEMO_KEY = 'pandacomandi-demo-v1';
@@ -21,7 +21,8 @@ export function emptyData() {
     tracks: {},      // trackId -> { title, artist, dur, thumb }  (ex db.tmap)
     favorites: [],   // [trackId]
     history: [],     // [trackId] ultimi ascoltati in auto (max 60, scritti da PandaDrive)
-    stations: []     // [{ id, name, url, logo }]
+    stations: [],    // [{ id, name, url, logo }] radio aggiunte qui
+    catalog: []      // [{ id, name, url, logo }] radio che PandaDrive ha già
   };
 }
 
@@ -36,6 +37,7 @@ export function normalize(raw) {
   if (Array.isArray(raw.favorites)) out.favorites = raw.favorites.filter(id => typeof id === 'string' && id);
   if (Array.isArray(raw.history)) out.history = raw.history.filter(id => typeof id === 'string' && id).slice(0, 60);
   if (Array.isArray(raw.stations)) out.stations = raw.stations.filter(s => s && typeof s.url === 'string' && s.url);
+  if (Array.isArray(raw.catalog)) out.catalog = raw.catalog.filter(s => s && typeof s.url === 'string' && s.url);
   return out;
 }
 

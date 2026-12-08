@@ -1,7 +1,7 @@
-import { store, newId, parseYouTubeId, thumbFor } from './store.js';
-import { firebaseConfig } from './firebase-config.js';
-import { searchSongs, hasKey, cacheStats, clearCache } from './youtube.js';
-import { searchCity } from './weather.js';
+import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=3';
+import { firebaseConfig } from './firebase-config.js?v=3';
+import { searchSongs, hasKey, cacheStats, clearCache } from './youtube.js?v=3';
+import { searchCity } from './weather.js?v=3';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -308,6 +308,8 @@ function favsView() {
 
 function radioView() {
   const stations = store.data.stations || [];
+  const catalog = Array.isArray(store.data.catalog) ? store.data.catalog : [];
+  const bootId = store.data.settings.bootStationId || '';
   return `
   <section class="card">
     <div class="card-head"><h2>Le tue radio</h2><span class="chip">${stations.length}</span></div>
@@ -330,6 +332,23 @@ function radioView() {
          </div>`}
   </section>
 
+  ${catalog.length ? `
+  <details class="card adv">
+    <summary>${ic('radio')} Radio di PandaDrive <span class="chip">${catalog.length}</span></summary>
+    <ul class="list" style="padding:14px 15px">
+      ${catalog.map(s => `
+        <li class="tile">
+          <span class="badge-icon">${ic('radio')}</span>
+          <div class="grow">
+            <b>${esc(s.name || 'Radio')}</b>
+            <span class="meta">${esc(s.url)}</span>
+          </div>
+          <button class="icon xs ${bootId === s.id ? 'is-fav' : ''}" data-act="catalog-boot" data-id="${esc(s.id)}" aria-label="Usa all'avvio">${ic('power')}</button>
+        </li>`).join('')}
+    </ul>
+    <p class="muted" style="padding:0 15px 14px">Sono le radio già presenti in auto: tocca ${ic('power')} per sceglierla all'accensione.</p>
+  </details>` : ''}
+
   <section class="card">
     <div class="card-head"><h2>Aggiungi una radio</h2></div>
     <form class="stack" data-act="add-station">
@@ -347,10 +366,12 @@ function bootView() {
   const cacheInfo = { count: rawCache.count, kb: Math.max(1, Math.round(rawCache.bytes / 1024)) };
   const pls = livePlaylists();
   const stations = store.data.stations || [];
+  const catalog = Array.isArray(store.data.catalog) ? store.data.catalog : [];
+  const extraStations = catalog.filter(c => !stations.some(st => st.id === c.id || st.url === c.url));
   const chosen = pls.find(([id]) => id === s.bootPlaylistId);
   const chosenName = chosen ? chosen[1].name : '';
   const tracks = chosen ? (chosen[1].trk || []).map(id => ({ id, title: (store.data.tracks[id] || {}).title || id })) : [];
-  const stationName = (stations.find(st => st.id === s.bootStationId) || {}).name || '';
+  const stationName = (stations.find(st => st.id === s.bootStationId) || catalog.find(st => st.id === s.bootStationId) || {}).name || '';
 
   const seg = (value, label) => `<button class="seg-item ${s.bootMode === value ? 'on' : ''}" data-act="boot-mode" data-value="${value}">${label}</button>`;
   const warn = (text) => `<div class="alert">${text}</div>`;
@@ -361,7 +382,7 @@ function bootView() {
     <div class="seg">${seg('resume', 'Riprendi')}${seg('playlist', 'Playlist')}${seg('radio', 'Radio')}</div>
     ${s.bootMode === 'resume' ? '<p class="muted">PandaDrive riparte dall\'ultimo brano ascoltato, come fa oggi.</p>' : ''}
     ${s.bootMode === 'playlist' && !chosen ? warn('Scegli una playlist qui sotto: senza scelta partirà l\'ultimo brano.') : ''}
-    ${s.bootMode === 'radio' && !stations.length ? warn('Non hai ancora radio: aggiungine una dalla scheda Radio.') : ''}
+    ${s.bootMode === 'radio' && !stations.length && !catalog.length ? warn('Non hai ancora radio: aggiungine una dalla scheda Radio.') : ''}
   </section>
 
   <section class="card ${s.bootMode === 'playlist' ? '' : 'off'}">
@@ -388,6 +409,7 @@ function bootView() {
       <select data-act="boot-station">
         <option value="">— scegli —</option>
         ${stations.map(st => `<option value="${esc(st.id)}" ${st.id === s.bootStationId ? 'selected' : ''}>${esc(st.name || st.url)}</option>`).join('')}
+        ${extraStations.length ? `<optgroup label="Radio di PandaDrive">${extraStations.map(st => `<option value="${esc(st.id)}" ${st.id === s.bootStationId ? 'selected' : ''}>${esc(st.name || st.url)}</option>`).join('')}</optgroup>` : ''}
       </select>
     </label>
   </section>
@@ -468,8 +490,10 @@ function sheetBody() {
 
   if (sheet.kind === 'add-to') {
     const pls = livePlaylists();
+    const isFav = (store.data.favorites || []).includes(sheet.track.id);
     return `
       <p class="muted">Dove metto «${esc(sheet.track.title)}»?</p>
+      <button class="btn ${isFav ? 'primary' : 'ghost'} block" data-act="sheet-fav" data-id="${esc(sheet.track.id)}">${ic('heart')} ${isFav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}</button>
       ${pls.length ? `
         <ul class="list">
           ${pls.map(([id, p]) => `
@@ -743,6 +767,22 @@ document.addEventListener('click', async (e) => {
 
   /* --- azioni che scrivono --- */
 
+  if (act === 'sheet-fav' && sheet?.track) {
+    const t = sheet.track;
+    const wasFav = (store.data.favorites || []).includes(t.id);
+    await store.save(d => {
+      d.favorites = d.favorites || [];
+      const i = d.favorites.indexOf(t.id);
+      if (i >= 0) d.favorites.splice(i, 1);
+      else d.favorites.unshift(t.id);
+      d.tracks[t.id] = { title: t.title || t.id, artist: t.artist || '', dur: t.dur || 0, thumb: t.thumb || thumbFor(t.id) };
+    });
+    closeSheet();
+    toast(wasFav ? 'Tolto dai preferiti' : 'Aggiunto ai preferiti');
+    render(true);
+    return;
+  }
+
   if (act === 'sheet-add' && sheet?.track) {
     const track = sheet.track;
     const res = await addTrackTo(node.dataset.id, track);
@@ -897,6 +937,19 @@ document.addEventListener('click', async (e) => {
         if (d.settings.bootMode === 'radio') d.settings.bootMode = 'resume';
       }
     });
+    render(true);
+    return;
+  }
+
+  if (act === 'catalog-boot') {
+    const catalog = Array.isArray(store.data.catalog) ? store.data.catalog : [];
+    const st = catalog.find(x => x.id === node.dataset.id);
+    if (!st) return;
+    await store.save(d => {
+      d.settings.bootMode = 'radio';
+      d.settings.bootStationId = st.id;
+    });
+    toast(`All'avvio: ${st.name || 'radio'}`);
     render(true);
     return;
   }
