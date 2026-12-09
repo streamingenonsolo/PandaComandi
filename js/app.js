@@ -1,7 +1,6 @@
-import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=4';
+import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=6';
 import { firebaseConfig } from './firebase-config.js?v=3';
 import { searchSongs, hasKey, cacheStats, clearCache } from './youtube.js?v=3';
-import { searchCity } from './weather.js?v=3';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,11 +18,10 @@ const fmtDur = s => {
 let tab = 'playlists';
 let openPlaylist = null;
 let dirty = false;
-let volTimer = 0;
 let sheet = null;
 let search = { q: '', loading: false, results: [], error: '', fromCache: false, cachedAt: 0 };
 let favPane = 'favs';   // 'favs' | 'history'
-let geo = { q: '', loading: false, results: [], error: '' };
+let radioQuery = '';
 
 /* ---------------- dati ---------------- */
 
@@ -41,6 +39,38 @@ const asTrack = t => ({
   dur: Number(t.dur) || 0,
   thumb: t.thumb || thumbFor(t.id)
 });
+
+/* ---------------- radio ---------------- */
+
+const catalogRadios = () => (Array.isArray(store.data.catalog) ? store.data.catalog : []);
+const phoneRadios = () => (Array.isArray(store.data.stations) ? store.data.stations : []);
+const sameId = (a, b) => String(a) === String(b);
+
+/* Unisce le radio di PandaDrive con quelle aggiunte dal telefono.
+   Se il telefono ha modificato una radio dell'auto, la versione modificata
+   prende il posto di quella originale (stesso id). */
+function radioList() {
+  const custom = phoneRadios();
+  const out = [];
+  catalogRadios().forEach(car => {
+    const edit = custom.find(s => sameId(s.id, car.id));
+    out.push({ ...car, ...(edit || {}), source: 'car', edited: !!edit });
+  });
+  custom.forEach(s => {
+    if (!catalogRadios().some(car => sameId(car.id, s.id))) out.push({ ...s, source: 'phone' });
+  });
+  return out.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'it'));
+}
+
+const radioArt = r => {
+  const logo = String(r.logo || '');
+  if (/^(https?:|data:)/i.test(logo)) return `<img class="thumb round" src="${esc(logo)}" alt="" loading="lazy" width="42" height="42">`;
+  return `<span class="badge-icon">${ic('radio')}</span>`;
+};
+
+const radioHost = r => {
+  try { return new URL(String(r.url || '')).host; } catch (e) { return String(r.url || ''); }
+};
 
 async function addTrackTo(playlistId, rawTrack) {
   const pl = store.data.playlists[playlistId];
@@ -66,6 +96,19 @@ async function createPlaylist(name) {
   return id;
 }
 
+async function toggleFav(id) {
+  const t = trackOf(id);
+  await store.save(d => {
+    d.favorites = d.favorites || [];
+    const i = d.favorites.indexOf(id);
+    if (i >= 0) d.favorites.splice(i, 1);
+    else d.favorites.unshift(id);
+    if (!d.tracks[id]) d.tracks[id] = { title: t.title || id, artist: t.artist || '', dur: t.dur || 0, thumb: t.thumb || thumbFor(id) };
+  });
+}
+
+const isFav = id => (store.data.favorites || []).includes(id);
+
 /* ---------------- viste ---------------- */
 
 function loadingView() {
@@ -76,14 +119,14 @@ function loginView() {
   return `
   <section class="card">
     <h2>Accedi a PandaComandi</h2>
-    <p class="muted">Usa lo stesso account Firebase che userà PandaDrive in auto: le playlist viaggiano tra telefono e cruscotto.</p>
+    <p class="muted">Usa lo stesso account Firebase di PandaDrive: playlist e radio viaggiano tra telefono e cruscotto.</p>
     <form class="stack" data-act="login">
       <label class="field"><span>Email</span><input name="email" type="email" autocomplete="username" required placeholder="nome@esempio.it"></label>
       <label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required placeholder="••••••••"></label>
       <button class="btn primary block" type="submit">Accedi</button>
     </form>
     <button class="btn ghost block" data-act="demo">Continua in demo (senza Firebase)</button>
-    <p class="muted" style="margin:12px 0 0;font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all">Progetto Firebase: ${firebaseConfig.projectId ? esc(firebaseConfig.projectId) : 'non configurato'}</p>
+    <p class="muted tiny">Progetto Firebase: ${firebaseConfig.projectId ? esc(firebaseConfig.projectId) : 'non configurato'}</p>
   </section>`;
 }
 
@@ -115,7 +158,7 @@ function playlistsView() {
       : `<div class="empty-state">
            ${ic('playlist')}
            <b>Nessuna playlist</b>
-           <span>Crea la prima playlist e riempila dalla ricerca YouTube.</span>
+           <span>Crea la prima playlist e riempila dalla ricerca.</span>
            <button class="btn primary" data-act="new-playlist">${ic('plus')} Crea playlist</button>
          </div>`}
   </section>`;
@@ -131,14 +174,12 @@ function playlistView() {
 
   const tracks = (pl.trk || []).map(trackOf);
   const dur = playlistDur(pl);
-  const isBoot = store.data.settings.bootPlaylistId === openPlaylist;
 
   return `
   <section class="card">
     <div class="bar">
       <button class="btn ghost sm" data-act="back">${ic('chevron', 'flip')} Playlist</button>
       <div class="bar-actions">
-        <button class="icon ${isBoot ? 'is-fav' : ''}" data-act="boot-set" aria-label="Usa all'avvio" title="Usa all'avvio">${ic('power')}</button>
         <button class="icon" data-act="dup" aria-label="Duplica playlist">${ic('copy')}</button>
         <button class="icon danger" data-act="del-playlist" aria-label="Elimina playlist">${ic('trash')}</button>
       </div>
@@ -149,7 +190,6 @@ function playlistView() {
     <div class="meta-row">
       <span>${tracks.length} ${tracks.length === 1 ? 'brano' : 'brani'}</span>
       ${dur ? `<span>·</span><span>${fmtDur(dur)}</span>` : ''}
-      ${isBoot ? '<span class="pill">all\'avvio</span>' : ''}
     </div>
 
     <button class="btn ghost block" data-act="go-search">${ic('search')} Cerca brani da aggiungere</button>
@@ -160,7 +200,7 @@ function playlistView() {
     ${tracks.length ? `
       <ul class="list">
         ${tracks.map((t, i) => {
-          const isFav = store.data.favorites.includes(t.id);
+          const fav = isFav(t.id);
           return `
           <li class="tile">
             <img class="thumb" src="${esc(t.thumb || thumbFor(t.id))}" alt="" loading="lazy" width="42" height="42">
@@ -168,7 +208,7 @@ function playlistView() {
               <b>${esc(t.title || t.id)}</b>
               <span class="meta">${esc(t.artist || '')}${t.dur ? (t.artist ? ' · ' : '') + fmtDur(t.dur) : ''}</span>
             </div>
-            <button class="icon xs ${isFav ? 'is-fav' : ''}" data-act="pl-fav" data-id="${esc(t.id)}" aria-label="${isFav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}">${ic('heart')}</button>
+            <button class="icon xs ${fav ? 'is-fav' : ''}" data-act="pl-fav" data-id="${esc(t.id)}" aria-label="${fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}">${ic('heart')}</button>
             <button class="icon xs" data-act="up" data-idx="${i}" aria-label="Sposta su" ${i === 0 ? 'disabled' : ''}>${ic('up')}</button>
             <button class="icon xs" data-act="down" data-idx="${i}" aria-label="Sposta giù" ${i === tracks.length - 1 ? 'disabled' : ''}>${ic('down')}</button>
             <button class="icon xs" data-act="del-track" data-id="${esc(t.id)}" aria-label="Rimuovi brano">${ic('x')}</button>
@@ -206,8 +246,7 @@ function searchView() {
     ${hasKey() ? '' : `<div class="alert">Manca la chiave YouTube in js/youtube-config.js: la ricerca non può partire.</div>`}
     ${search.error ? `<div class="alert">${esc(search.error)}</div>` : ''}
     ${search.loading ? '<p class="muted">Cerco su YouTube…</p>' : ''}
-    <p class="muted">Solo video riproducibili in embed, così partono anche in auto. Tocca ${ic('plus')} per scegliere la playlist.</p>
-    <p class="muted">Le ricerche restano salvate 24 ore: ripetere la stessa ricerca non consuma quota.</p>
+    <p class="muted">Tocca ${ic('heart')} per mettere un brano nei preferiti, ${ic('plus')} per aggiungerlo a una playlist.</p>
   </section>
 
   <section class="card">
@@ -223,7 +262,7 @@ function searchView() {
     ${search.results.length ? `
       <ul class="list">
         ${search.results.map(r => {
-          const isFav = store.data.favorites.includes(r.id);
+          const fav = isFav(r.id);
           return `
           <li class="tile">
             <img class="thumb" src="${esc(r.thumb)}" alt="" loading="lazy" width="42" height="42">
@@ -231,7 +270,7 @@ function searchView() {
               <b>${esc(r.title)}</b>
               <span class="meta">${esc(r.artist || '')}${r.dur ? (r.artist ? ' · ' : '') + fmtDur(r.dur) : ''}</span>
             </div>
-            <button class="icon xs ${isFav ? 'is-fav' : ''}" data-act="search-fav" data-id="${esc(r.id)}" aria-label="${isFav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}">${ic('heart')}</button>
+            <button class="icon xs ${fav ? 'is-fav' : ''}" data-act="search-fav" data-id="${esc(r.id)}" aria-label="${fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}">${ic('heart')}</button>
             <button class="icon" data-act="search-add" data-id="${esc(r.id)}" aria-label="Aggiungi a una playlist">${ic('plus')}</button>
           </li>`;
         }).join('')}
@@ -262,16 +301,20 @@ function favsView() {
         <button class="btn ghost sm" data-act="hist-clear">${ic('trash')} Svuota</button>
       </div>
       <ul class="list">
-        ${hist.map(t => `
+        ${hist.map(t => {
+          const fav = isFav(t.id);
+          return `
           <li class="tile">
             <img class="thumb" src="${esc(t.thumb || thumbFor(t.id))}" alt="" loading="lazy" width="42" height="42">
             <div class="grow">
               <b>${esc(t.title || t.id)}</b>
               <span class="meta">${esc(t.artist || '')}${t.dur ? (t.artist ? ' · ' : '') + fmtDur(t.dur) : ''}</span>
             </div>
+            <button class="icon xs ${fav ? 'is-fav' : ''}" data-act="hist-fav" data-id="${esc(t.id)}" aria-label="${fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}">${ic('heart')}</button>
             <button class="icon xs" data-act="hist-add-to" data-id="${esc(t.id)}" aria-label="Aggiungi a una playlist">${ic('plus')}</button>
             <button class="icon xs" data-act="hist-del" data-id="${esc(t.id)}" aria-label="Togli dalla cronologia">${ic('x')}</button>
-          </li>`).join('')}
+          </li>`;
+        }).join('')}
       </ul>`
       : `<div class="empty-state">
            ${ic('clock')}
@@ -301,162 +344,92 @@ function favsView() {
       : `<div class="empty-state">
            ${ic('heart')}
            <b>Nessun preferito</b>
-           <span>Metti ♥ a un brano dalla ricerca o dalla playlist: lo ritrovi qui.</span>
+           <span>Tocca il cuore accanto a un brano: lo ritrovi qui.</span>
          </div>`}
   </section>`;
 }
 
 function radioView() {
-  const stations = store.data.stations || [];
-  const catalog = Array.isArray(store.data.catalog) ? store.data.catalog : [];
-  const bootId = store.data.settings.bootStationId || '';
+  const all = radioList();
+  const q = radioQuery.trim().toLowerCase();
+  const list = q
+    ? all.filter(r => [r.name, r.cat, r.url].some(v => String(v || '').toLowerCase().includes(q)))
+    : all;
+
   return `
   <section class="card">
-    <div class="card-head"><h2>Le tue radio</h2><span class="chip">${stations.length}</span></div>
-    ${stations.length ? `
+    <div class="card-head">
+      <h2>Radio</h2>
+      <button class="btn primary sm" data-act="new-radio">${ic('plus')} Nuova</button>
+    </div>
+    <p class="muted">Le radio di PandaDrive. Tocca una radio per cambiarne nome, indirizzo e dettagli.</p>
+    <form class="searchbar" data-act="radio-form">
+      ${ic('search')}
+      <input name="q" placeholder="Cerca una radio" value="${esc(radioQuery)}" autocomplete="off" enterkeyhint="search">
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>${q ? 'Trovate' : 'Elenco'}</h2><span class="chip">${list.length}</span></div>
+    ${list.length ? `
       <ul class="list">
-        ${stations.map((s, i) => `
-          <li class="tile">
-            <span class="badge-icon">${ic('radio')}</span>
+        ${list.map(r => `
+          <li class="tile" data-act="edit-radio" data-id="${esc(r.id)}">
+            ${radioArt(r)}
             <div class="grow">
-              <b>${esc(s.name || 'Radio')}</b>
-              <span class="meta">${esc(s.url)}</span>
+              <b>${esc(r.name || 'Radio')}</b>
+              <span class="meta">${r.cat ? esc(r.cat) + ' · ' : ''}${esc(radioHost(r))}</span>
             </div>
-            <button class="icon xs" data-act="del-station" data-idx="${i}" aria-label="Elimina radio">${ic('x')}</button>
+            ${r.edited ? '<span class="pill">modificata</span>' : ''}
+            ${r.source === 'phone' ? '<span class="pill">mia</span>' : ''}
+            ${ic('pen', 'chev')}
           </li>`).join('')}
       </ul>`
       : `<div class="empty-state">
            ${ic('radio')}
-           <b>Nessuna radio</b>
-           <span>Aggiungi l'indirizzo dello stream: lo ritrovi nel cruscotto di PandaDrive.</span>
+           <b>${q ? 'Nessuna radio' : 'Nessuna radio in auto'}</b>
+           <span>${q ? 'Prova con un altro nome.' : 'Aggiungi una radio con il pulsante Nuova.'}</span>
          </div>`}
-  </section>
-
-  ${catalog.length ? `
-  <details class="card adv">
-    <summary>${ic('radio')} Radio di PandaDrive <span class="chip">${catalog.length}</span></summary>
-    <ul class="list" style="padding:14px 15px">
-      ${catalog.map(s => `
-        <li class="tile">
-          <span class="badge-icon">${ic('radio')}</span>
-          <div class="grow">
-            <b>${esc(s.name || 'Radio')}</b>
-            <span class="meta">${esc(s.url)}</span>
-          </div>
-          <button class="icon xs ${bootId === s.id ? 'is-fav' : ''}" data-act="catalog-boot" data-id="${esc(s.id)}" aria-label="Usa all'avvio">${ic('power')}</button>
-        </li>`).join('')}
-    </ul>
-    <p class="muted" style="padding:0 15px 14px">Sono le radio già presenti in auto: tocca ${ic('power')} per sceglierla all'accensione.</p>
-  </details>` : ''}
-
-  <section class="card">
-    <div class="card-head"><h2>Aggiungi una radio</h2></div>
-    <form class="stack" data-act="add-station">
-      <label class="field"><span>Nome</span><input name="name" placeholder="Es. Radio Relax" required autocomplete="off"></label>
-      <label class="field"><span>URL stream</span><input name="url" placeholder="https://…/stream.mp3" inputmode="url" required autocomplete="off"></label>
-      <label class="field"><span>Logo (opzionale)</span><input name="logo" placeholder="https://…/logo.png" inputmode="url" autocomplete="off"></label>
-      <button class="btn block" type="submit">${ic('plus')} Aggiungi radio</button>
-    </form>
   </section>`;
 }
 
-function bootView() {
-  const s = store.data.settings;
+function autoView() {
+  const s = store.data.settings || {};
+  const w = s.weather || {};
   const rawCache = cacheStats();
   const cacheInfo = { count: rawCache.count, kb: Math.max(1, Math.round(rawCache.bytes / 1024)) };
-  const pls = livePlaylists();
-  const stations = store.data.stations || [];
-  const catalog = Array.isArray(store.data.catalog) ? store.data.catalog : [];
-  const extraStations = catalog.filter(c => !stations.some(st => st.id === c.id || st.url === c.url));
-  const chosen = pls.find(([id]) => id === s.bootPlaylistId);
-  const chosenName = chosen ? chosen[1].name : '';
-  const tracks = chosen ? (chosen[1].trk || []).map(id => ({ id, title: (store.data.tracks[id] || {}).title || id })) : [];
-  const stationName = (stations.find(st => st.id === s.bootStationId) || catalog.find(st => st.id === s.bootStationId) || {}).name || '';
-
-  const seg = (value, label) => `<button class="seg-item ${s.bootMode === value ? 'on' : ''}" data-act="boot-mode" data-value="${value}">${label}</button>`;
-  const warn = (text) => `<div class="alert">${text}</div>`;
+  const vol = Number(s.volume);
+  const hasWeather = !!(w.label && String(w.label).trim());
 
   return `
   <section class="card">
-    <h2>All'accensione</h2>
-    <div class="seg">${seg('resume', 'Riprendi')}${seg('favorites', 'Preferiti')}${seg('history', 'Cronologia')}${seg('playlist', 'Playlist')}${seg('radio', 'Radio')}${seg('none', 'Spento')}</div>
-    ${s.bootMode === 'resume' ? '<p class="muted">PandaDrive riparte dall\'ultimo brano ascoltato, come fa oggi.</p>' : ''}
-    ${s.bootMode === 'favorites' ? (store.data.favorites.length ? '<p class="muted">All\'accensione parte il primo dei tuoi preferiti.</p>' : warn('Non hai ancora preferiti: partirà l\'ultimo brano.')) : ''}
-    ${s.bootMode === 'history' ? (store.data.history.length ? '<p class="muted">All\'accensione riparte dall\'ultimo brano della cronologia.</p>' : warn('La cronologia è vuota: partirà l\'ultimo brano.')) : ''}
-    ${s.bootMode === 'none' ? '<p class="muted">All\'accensione il player resta spento: niente musica e niente radio.</p>' : ''}
-    ${s.bootMode === 'playlist' && !chosen ? warn('Scegli una playlist qui sotto: senza scelta partirà l\'ultimo brano.') : ''}
-    ${s.bootMode === 'radio' && !stations.length && !catalog.length ? warn('Non hai ancora radio: aggiungine una dalla scheda Radio.') : ''}
-  </section>
-
-  <section class="card ${s.bootMode === 'playlist' ? '' : 'off'}">
-    <div class="card-head"><h2>Playlist di avvio</h2>${chosen ? `<span class="chip">${esc(chosenName)}</span>` : ''}</div>
-    ${pls.length ? `
-      <label class="field"><span>Playlist</span>
-        <select data-act="boot-playlist">
-          <option value="">— scegli —</option>
-          ${pls.map(([id, p]) => `<option value="${esc(id)}" ${id === s.bootPlaylistId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
-        </select>
-      </label>
-      <label class="field"><span>Brano</span>
-        <select data-act="boot-track" ${chosen ? '' : 'disabled'}>
-          <option value="">Dall'inizio</option>
-          ${tracks.map(t => `<option value="${esc(t.id)}" ${t.id === s.bootTrackId ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}
-        </select>
-      </label>`
-      : `<p class="muted">Nessuna playlist: creane una dalla scheda Playlist.</p>`}
-  </section>
-
-  <section class="card ${s.bootMode === 'radio' ? '' : 'off'}">
-    <div class="card-head"><h2>Radio di avvio</h2>${stationName ? `<span class="chip">${esc(stationName)}</span>` : ''}</div>
-    <label class="field"><span>Stazione</span>
-      <select data-act="boot-station">
-        <option value="">— scegli —</option>
-        ${stations.map(st => `<option value="${esc(st.id)}" ${st.id === s.bootStationId ? 'selected' : ''}>${esc(st.name || st.url)}</option>`).join('')}
-        ${extraStations.length ? `<optgroup label="Radio di PandaDrive">${extraStations.map(st => `<option value="${esc(st.id)}" ${st.id === s.bootStationId ? 'selected' : ''}>${esc(st.name || st.url)}</option>`).join('')}</optgroup>` : ''}
-      </select>
-    </label>
+    <div class="card-head"><h2>In auto</h2><span class="chip">${store.mode === 'cloud' ? 'cloud' : 'demo'}</span></div>
+    <div class="stat-grid">
+      <div class="stat">
+        <span>Meteo</span>
+        <b>${hasWeather ? esc(w.label) : '—'}</b>
+        <small>${hasWeather ? 'Letto da PandaDrive' : 'PandaDrive non ha ancora inviato il meteo'}</small>
+      </div>
+      <div class="stat">
+        <span>Volume</span>
+        <b>${Number.isFinite(vol) ? Math.round(vol) + '%' : '—'}</b>
+        <small>Impostato in auto</small>
+      </div>
+    </div>
+    <p class="muted">Meteo e volume sono di sola lettura: li imposta PandaDrive. Da qui cambi playlist, preferiti e radio.</p>
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>Meteo in auto</h2>${s.weather && s.weather.label ? `<span class="chip">${esc(s.weather.label)}</span>` : ''}</div>
-    <form class="searchbar" data-act="geo-form">
-      ${ic('search')}
-      <input name="city" placeholder="Città o paese" value="${esc(geo.q)}" autocomplete="off" enterkeyhint="search" aria-label="Cerca una città">
-      <button class="btn primary sm" type="submit" ${geo.loading ? 'disabled' : ''}>Cerca</button>
-    </form>
-    ${geo.error ? `<div class="alert">${esc(geo.error)}</div>` : ''}
-    ${geo.loading ? '<p class="muted">Cerco la località…</p>' : ''}
-    ${geo.results.length ? `
-      <ul class="list">
-        ${geo.results.map((r, i) => `
-          <li class="tile" data-act="geo-pick" data-idx="${i}">
-            <span class="badge-icon">${ic('clock')}</span>
-            <div class="grow">
-              <b>${esc(r.name)}</b>
-              <span class="meta">${esc(r.label)}</span>
-            </div>
-            ${ic('check', 'chev')}
-          </li>`).join('')}
-      </ul>` : ''}
-    ${s.weather && s.weather.label
-      ? `<p class="muted">In auto comparirà il meteo di ${esc(s.weather.label)}.</p>
-         <button class="btn ghost block" data-act="geo-clear">Togli la località</button>`
-      : '<p class="muted">Scegli la città: il meteo compare nella home di PandaDrive.</p>'}
-  </section>
-
-  <section class="card">
-    <div class="card-head"><h2>Volume all\'avvio</h2><span class="chip" id="volOut">${Number(s.volume) || 0}%</span></div>
-    <input type="range" min="0" max="100" value="${Number(s.volume) || 0}" id="volume" aria-label="Volume">
-    <p class="muted">PandaDrive lo applica una volta, all'accensione: poi il volume resta quello dell'autoradio.</p>
-    <label class="check">
-      <input type="checkbox" data-act="radio-info" ${s.radioShowInfo !== false ? 'checked' : ''}>
-      Mostra le informazioni della radio
-    </label>
-  </section>
-
-  <section class="card">
+    <div class="card-head"><h2>Account</h2></div>
+    <div class="account">
+      <span class="dot small" aria-hidden="true"></span>
+      <div class="grow">
+        <b>${store.mode === 'cloud' ? esc(store.user?.email || 'account collegato') : 'Demo'}</b>
+        <span class="meta">${store.mode === 'cloud' ? 'Sincronizzato con PandaDrive' : 'Dati solo su questo browser'}</span>
+      </div>
+    </div>
     <div class="meta-row">
-      <span>${store.mode === 'cloud' ? 'Cloud · ' + esc(store.user?.email || '') : 'Demo: dati solo su questo browser'}</span>
+      <span>Ultima modifica ${fmtDate(store.data.updatedAt)} · rev ${store.data.rev}</span>
     </div>
     <div class="meta-row">
       <span>Progetto Firebase: ${firebaseConfig.projectId ? esc(firebaseConfig.projectId) : 'non configurato'}</span>
@@ -464,10 +437,6 @@ function bootView() {
     <div class="meta-row">
       <span>Cache ricerche: ${cacheInfo.count} ${cacheInfo.count === 1 ? 'ricerca' : 'ricerche'} · ${cacheInfo.kb} KB</span>
       <button class="btn ghost sm" data-act="clear-cache">Svuota</button>
-    </div>
-    <div class="meta-row">
-      ${ic('clock')}
-      <span>Ultima modifica ${fmtDate(store.data.updatedAt)} · rev ${store.data.rev}</span>
     </div>
     <button class="btn ghost block" data-act="signout">${store.mode === 'cloud' ? 'Esci' : 'Azzera dati demo'}</button>
   </section>`;
@@ -493,10 +462,10 @@ function sheetBody() {
 
   if (sheet.kind === 'add-to') {
     const pls = livePlaylists();
-    const isFav = (store.data.favorites || []).includes(sheet.track.id);
+    const fav = isFav(sheet.track.id);
     return `
       <p class="muted">Dove metto «${esc(sheet.track.title)}»?</p>
-      <button class="btn ${isFav ? 'primary' : 'ghost'} block" data-act="sheet-fav" data-id="${esc(sheet.track.id)}">${ic('heart')} ${isFav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}</button>
+      <button class="btn ${fav ? 'primary' : 'ghost'} block" data-act="sheet-fav" data-id="${esc(sheet.track.id)}">${ic('heart')} ${fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}</button>
       ${pls.length ? `
         <ul class="list">
           ${pls.map(([id, p]) => `
@@ -525,11 +494,33 @@ function sheetBody() {
   if (sheet.kind === 'confirm-delete') {
     const pl = store.data.playlists[sheet.playlistId];
     return `
-      <p class="muted">Eliminare <b>${esc(pl?.name || 'questa playlist')}</b>? Se era quella di avvio, PandaDrive tornerà a riprendere l'ultimo brano.</p>
+      <p class="muted">Eliminare <b>${esc(pl?.name || 'questa playlist')}</b>? Sparisce anche da PandaDrive.</p>
       <div class="row">
         <button class="btn ghost block" data-act="sheet-close">Annulla</button>
         <button class="btn danger block" data-act="del-playlist-confirm" data-id="${esc(sheet.playlistId)}">${ic('trash')} Elimina</button>
       </div>`;
+  }
+
+  if (sheet.kind === 'radio') {
+    const r = sheet.station || {};
+    const isPhone = sheet.station && sheet.station.source === 'phone';
+    return `
+      <form class="stack" data-act="radio-save">
+        <label class="field"><span>Nome</span>
+          <input name="name" value="${esc(r.name || '')}" placeholder="Es. Radio Relax" required autocomplete="off" maxlength="60">
+        </label>
+        <label class="field"><span>Indirizzo stream</span>
+          <input name="url" value="${esc(r.url || '')}" placeholder="https://…/stream.mp3" required inputmode="url" autocomplete="off">
+        </label>
+        <label class="field"><span>Logo (facoltativo)</span>
+          <input name="logo" value="${esc(r.logo || '')}" placeholder="https://…/logo.png" inputmode="url" autocomplete="off">
+        </label>
+        <label class="field"><span>Categoria (facoltativa)</span>
+          <input name="cat" value="${esc(r.cat || '')}" placeholder="Es. Rock, News" autocomplete="off" maxlength="40">
+        </label>
+        <button class="btn primary block" type="submit">${ic('check')} Salva radio</button>
+        ${isPhone ? `<button class="btn danger block" type="button" data-act="del-radio" data-id="${esc(r.id)}">${ic('trash')} Elimina radio</button>` : ''}
+      </form>`;
   }
 
   return '';
@@ -547,7 +538,7 @@ function renderSheet() {
     return;
   }
 
-  const titles = { 'new-playlist': 'Nuova playlist', 'add-to': 'Aggiungi a…', 'confirm-delete': 'Eliminare la playlist?', 'confirm-history': 'Svuotare la cronologia?' };
+  const titles = { 'new-playlist': 'Nuova playlist', 'add-to': 'Aggiungi a…', 'confirm-delete': 'Eliminare la playlist?', 'confirm-history': 'Svuotare la cronologia?', 'radio': sheet.station ? 'Modifica radio' : 'Nuova radio' };
   host.classList.add('open');
   host.setAttribute('aria-hidden', 'false');
   document.body.classList.add('sheet-open');
@@ -619,7 +610,7 @@ function render(force) {
   else if (tab === 'search') html += searchView();
   else if (tab === 'favs') html += favsView();
   else if (tab === 'radio') html += radioView();
-  else html += bootView();
+  else html += autoView();
   view.innerHTML = html;
 }
 
@@ -752,18 +743,9 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  if (act === 'geo-pick') {
-    const r = geo.results[Number(node.dataset.idx)];
-    if (!r) return;
-    await store.save(d => { d.settings.weather = { label: r.label, lat: r.lat, lon: r.lon }; });
-    geo = { q: r.name, loading: false, results: [], error: '' };
-    toast(`Meteo impostato su ${r.name}`);
-    render(true);
-    return;
-  }
-
-  if (act === 'geo-clear') {
-    await store.save(d => { d.settings.weather = { label: '', lat: null, lon: null }; });
+  if (act === 'hist-fav') {
+    await toggleFav(node.dataset.id);
+    toast(isFav(node.dataset.id) ? 'Aggiunto ai preferiti' : 'Tolto dai preferiti');
     render(true);
     return;
   }
@@ -772,14 +754,8 @@ document.addEventListener('click', async (e) => {
 
   if (act === 'sheet-fav' && sheet?.track) {
     const t = sheet.track;
-    const wasFav = (store.data.favorites || []).includes(t.id);
-    await store.save(d => {
-      d.favorites = d.favorites || [];
-      const i = d.favorites.indexOf(t.id);
-      if (i >= 0) d.favorites.splice(i, 1);
-      else d.favorites.unshift(t.id);
-      d.tracks[t.id] = { title: t.title || t.id, artist: t.artist || '', dur: t.dur || 0, thumb: t.thumb || thumbFor(t.id) };
-    });
+    const wasFav = isFav(t.id);
+    await toggleFav(t.id);
     closeSheet();
     toast(wasFav ? 'Tolto dai preferiti' : 'Aggiunto ai preferiti');
     render(true);
@@ -805,40 +781,25 @@ document.addEventListener('click', async (e) => {
   }
 
   if (act === 'fav-add-to') {
-    const t = trackOf(node.dataset.id);
-    openSheet({ kind: 'add-to', track: asTrack(t) });
+    openSheet({ kind: 'add-to', track: asTrack(trackOf(node.dataset.id)) });
     return;
   }
 
   if (act === 'search-fav') {
-    const r = search.results.find(x => x.id === node.dataset.id);
-    if (!r) return;
-    await store.save(d => {
-      d.favorites = d.favorites || [];
-      const i = d.favorites.indexOf(r.id);
-      if (i >= 0) d.favorites.splice(i, 1);
-      else d.favorites.unshift(r.id);
-      d.tracks[r.id] = { title: r.title, artist: r.artist, dur: r.dur || 0, thumb: r.thumb };
-    });
+    await toggleFav(node.dataset.id);
     render(true);
     return;
   }
 
   if (act === 'pl-fav') {
-    const id = node.dataset.id;
-    await store.save(d => {
-      d.favorites = d.favorites || [];
-      const i = d.favorites.indexOf(id);
-      if (i >= 0) d.favorites.splice(i, 1);
-      else d.favorites.unshift(id);
-    });
+    await toggleFav(node.dataset.id);
     render(true);
     return;
   }
 
   if (act === 'del-fav') {
     const id = node.dataset.id;
-    await store.save(d => { d.favorites = d.favorites.filter(x => x !== id); });
+    await store.save(d => { d.favorites = (d.favorites || []).filter(x => x !== id); });
     render(true);
     return;
   }
@@ -872,19 +833,7 @@ document.addEventListener('click', async (e) => {
       const pl = d.playlists[openPlaylist];
       if (!pl) return;
       pl.trk = (pl.trk || []).filter(x => x !== id);
-      if (d.settings.bootTrackId === id) d.settings.bootTrackId = null;
     });
-    render(true);
-    return;
-  }
-
-  if (act === 'boot-set' && openPlaylist) {
-    await store.save(d => {
-      d.settings.bootMode = 'playlist';
-      d.settings.bootPlaylistId = openPlaylist;
-      d.settings.bootTrackId = null;
-    });
-    toast('Questa playlist partirà all\'avvio');
     render(true);
     return;
   }
@@ -918,11 +867,6 @@ document.addEventListener('click', async (e) => {
       const pl = d.playlists[id];
       if (!pl) return;
       pl.deletedAt = Date.now();
-      if (d.settings.bootPlaylistId === id) {
-        d.settings.bootPlaylistId = null;
-        d.settings.bootTrackId = null;
-        if (d.settings.bootMode === 'playlist') d.settings.bootMode = 'resume';
-      }
     });
     if (openPlaylist === id) openPlaylist = null;
     render(true);
@@ -930,30 +874,26 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  if (act === 'del-station') {
-    const idx = Number(node.dataset.idx);
-    await store.save(d => {
-      const st = (d.stations || [])[idx];
-      d.stations.splice(idx, 1);
-      if (st && d.settings.bootStationId === st.id) {
-        d.settings.bootStationId = null;
-        if (d.settings.bootMode === 'radio') d.settings.bootMode = 'resume';
-      }
-    });
-    render(true);
+  if (act === 'new-radio') {
+    openSheet({ kind: 'radio', station: null });
     return;
   }
 
-  if (act === 'catalog-boot') {
-    const catalog = Array.isArray(store.data.catalog) ? store.data.catalog : [];
-    const st = catalog.find(x => x.id === node.dataset.id);
-    if (!st) return;
+  if (act === 'edit-radio') {
+    const radio = radioList().find(r => sameId(r.id, node.dataset.id));
+    if (!radio) return;
+    openSheet({ kind: 'radio', station: radio });
+    return;
+  }
+
+  if (act === 'del-radio') {
+    const id = node.dataset.id;
+    closeSheet();
     await store.save(d => {
-      d.settings.bootMode = 'radio';
-      d.settings.bootStationId = st.id;
+      d.stations = (d.stations || []).filter(s => !sameId(s.id, id));
     });
-    toast(`All'avvio: ${st.name || 'radio'}`);
     render(true);
+    toast('Radio eliminata');
     return;
   }
 
@@ -965,13 +905,6 @@ document.addEventListener('click', async (e) => {
   if (act === 'clear-cache') {
     clearCache();
     toast('Cache ricerche svuotata');
-    render(true);
-    return;
-  }
-
-  if (act === 'boot-mode') {
-    const value = node.dataset.value;
-    await store.save(d => { d.settings.bootMode = value; });
     render(true);
     return;
   }
@@ -1010,6 +943,7 @@ document.addEventListener('submit', async (e) => {
     if (btn) btn.disabled = true;
     try {
       await store.signIn(email, password);
+      render(true);   // il campo password ha ancora il fuoco: forza il cambio vista
     } catch (err) {
       const code = err?.code || '';
       const msg = code.includes('invalid-credential') || code.includes('wrong-password')
@@ -1040,18 +974,27 @@ document.addEventListener('submit', async (e) => {
     return;
   }
 
-  if (act === 'add-station') {
+  if (act === 'radio-save') {
+    const id = sheet?.station?.id || newId('st');
     const name = String(fd.get('name') || '').trim();
     const url = String(fd.get('url') || '').trim();
     if (!name || !url) return;
-    const logo = String(fd.get('logo') || '').trim();
+    const item = {
+      id: String(id),
+      name,
+      url,
+      logo: String(fd.get('logo') || '').trim(),
+      cat: String(fd.get('cat') || '').trim()
+    };
+    closeSheet();
     await store.save(d => {
       d.stations = d.stations || [];
-      d.stations.push({ id: newId('st'), name, url, logo });
+      const at = d.stations.findIndex(s => sameId(s.id, item.id));
+      if (at >= 0) d.stations[at] = { ...d.stations[at], ...item };
+      else d.stations.push(item);
     });
-    form.reset();
     render(true);
-    toast('Radio aggiunta');
+    toast('Radio salvata');
     return;
   }
 
@@ -1060,23 +1003,9 @@ document.addEventListener('submit', async (e) => {
     return;
   }
 
-  if (act === 'geo-form') {
-    const q = String(fd.get('city') || '').trim();
-    geo.q = q;
-    if (q.length < 2) { toast('Scrivi almeno 2 lettere'); return; }
-    geo.loading = true;
-    geo.error = '';
-    geo.results = [];
+  if (act === 'radio-form') {
+    radioQuery = String(fd.get('q') || '').trim();
     render(true);
-    try {
-      geo.results = await searchCity(q);
-      if (!geo.results.length) geo.error = 'Nessuna località trovata';
-    } catch (err) {
-      geo.error = err && err.message ? err.message : 'Ricerca non riuscita';
-    } finally {
-      geo.loading = false;
-      render(true);
-    }
     return;
   }
 });
@@ -1092,52 +1021,6 @@ document.addEventListener('change', async (e) => {
     await store.save(d => { if (d.playlists[openPlaylist]) d.playlists[openPlaylist].name = name; });
     return;
   }
-
-  if (act === 'boot-playlist') {
-    const value = node.value || null;
-    await store.save(d => {
-      d.settings.bootPlaylistId = value;
-      d.settings.bootTrackId = null;
-      if (value) d.settings.bootMode = 'playlist';
-    });
-    render(true);
-    return;
-  }
-
-  if (act === 'boot-track') {
-    const value = node.value || null;
-    await store.save(d => { d.settings.bootTrackId = value; });
-    return;
-  }
-
-  if (act === 'boot-station') {
-    const value = node.value || null;
-    await store.save(d => {
-      d.settings.bootStationId = value;
-      if (value) d.settings.bootMode = 'radio';
-    });
-    render(true);
-    return;
-  }
-
-  if (act === 'radio-info') {
-    const checked = !!node.checked;
-    await store.save(d => { d.settings.radioShowInfo = checked; });
-    return;
-  }
-});
-
-/* volume: valore a schermo subito, salvataggio con debounce */
-document.addEventListener('input', (e) => {
-  const node = e.target.closest('#volume');
-  if (!node) return;
-  const value = Math.min(100, Math.max(0, Number(node.value) || 0));
-  const out = el('#volOut');
-  if (out) out.textContent = value + '%';
-  clearTimeout(volTimer);
-  volTimer = setTimeout(() => {
-    store.save(d => { d.settings.volume = value; });
-  }, 350);
 });
 
 document.addEventListener('keydown', (e) => {

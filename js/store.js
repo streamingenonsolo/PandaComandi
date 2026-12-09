@@ -9,13 +9,9 @@ export function emptyData() {
     rev: 0,
     updatedAt: 0,
     settings: {
-      volume: 80,
-      bootMode: 'resume',      // 'resume' | 'favorites' | 'history' | 'playlist' | 'radio' | 'none'
-      bootPlaylistId: null,
-      bootTrackId: null,
-      bootStationId: null,
+      volume: 80,             // scritto dall'auto, qui è di sola lettura
       radioShowInfo: true,
-      weather: { label: '', lat: null, lon: null }   // località del meteo in auto
+      weather: { label: '', lat: null, lon: null }   // meteo scritto dall'auto (sola lettura)
     },
     playlists: {},   // id -> { name, trk:[trackId], createdAt, deletedAt? }
     tracks: {},      // trackId -> { title, artist, dur, thumb }  (ex db.tmap)
@@ -31,7 +27,20 @@ export function normalize(raw) {
   if (!raw || typeof raw !== 'object') return out;
   out.rev = Number(raw.rev) || 0;
   out.updatedAt = Number(raw.updatedAt) || 0;
-  if (raw.settings && typeof raw.settings === 'object') out.settings = { ...out.settings, ...raw.settings };
+  if (raw.settings && typeof raw.settings === 'object') {
+    /* Solo i valori condivisi: le vecchie impostazioni d'avvio non tornano più
+       nel documento, così la sezione «all'accensione» sparisce per davvero. */
+    const s = raw.settings;
+    if (Number.isFinite(Number(s.volume))) out.settings.volume = Math.max(0, Math.min(100, Math.round(Number(s.volume))));
+    if (typeof s.radioShowInfo === 'boolean') out.settings.radioShowInfo = s.radioShowInfo;
+    if (s.weather && typeof s.weather === 'object') {
+      out.settings.weather = {
+        label: String(s.weather.label || ''),
+        lat: s.weather.lat == null ? null : Number(s.weather.lat),
+        lon: s.weather.lon == null ? null : Number(s.weather.lon)
+      };
+    }
+  }
   if (raw.playlists && typeof raw.playlists === 'object') out.playlists = raw.playlists;
   if (raw.tracks && typeof raw.tracks === 'object') out.tracks = raw.tracks;
   if (Array.isArray(raw.favorites)) out.favorites = raw.favorites.filter(id => typeof id === 'string' && id);
