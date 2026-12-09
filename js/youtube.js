@@ -171,6 +171,30 @@ export async function searchSongs(query, { limit = SEARCH_LIMIT, force = false }
   return { results, fromCache: false, savedAt: Date.now() };
 }
 
+/* Titoli mancanti: un brano salvato con il solo codice YouTube (vecchi
+   preferiti) riceve qui il titolo vero. Una chiamata copre 50 brani. */
+export async function fillTitles(ids) {
+  const out = {};
+  const list = [...new Set((Array.isArray(ids) ? ids : [])
+    .map(id => String(id || '').trim())
+    .filter(id => /^[A-Za-z0-9_-]{11}$/.test(id)))].slice(0, 50);
+  if (!list.length || !YOUTUBE_API_KEY) return out;
+
+  const res = await fetch(`${API}/videos?part=snippet&id=${list.join(',')}&key=${YOUTUBE_API_KEY}`, { cache: 'no-store' });
+  if (!res.ok) return out;
+  const data = await res.json().catch(() => ({}));
+  for (const it of data.items || []) {
+    const id = it?.id || '';
+    if (!id) continue;
+    out[id] = {
+      title: decodeEntities(it?.snippet?.title || ''),
+      artist: decodeEntities(it?.snippet?.channelTitle || ''),
+      thumb: it?.snippet?.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${id}/mqdefault.jpg`
+    };
+  }
+  return out;
+}
+
 /* Le durate non arrivano da search.list: una sola chiamata videos.list
    (costo 1 unità) le aggiunge a tutti i risultati. */
 async function fillDurations(items) {

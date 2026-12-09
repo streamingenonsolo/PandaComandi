@@ -1,6 +1,6 @@
 import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=7';
 import { firebaseConfig } from './firebase-config.js?v=3';
-import { searchSongs, hasKey, cacheStats, clearCache } from './youtube.js?v=3';
+import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=4';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -113,15 +113,62 @@ async function createPlaylist(name) {
   return id;
 }
 
-async function toggleFav(id) {
-  const t = trackOf(id);
+/* Il brano può arrivare come solo id (preferiti vecchi) o come oggetto intero
+   (risultato di ricerca). Con l'oggetto il titolo vero finisce nel documento:
+   PandaDrive mostra il nome della canzone, non il codice YouTube. */
+async function toggleFav(id, rawTrack) {
+  if (!id) return;
+  const known = store.data.tracks[id] || {};
+  const t = asTrack({ ...known, ...(rawTrack || {}), id });
+  const good = s => Boolean(String(s || '').trim()) && String(s) !== String(id);
   await store.save(d => {
     d.favorites = d.favorites || [];
     const i = d.favorites.indexOf(id);
     if (i >= 0) d.favorites.splice(i, 1);
     else d.favorites.unshift(id);
-    if (!d.tracks[id]) d.tracks[id] = { title: t.title || id, artist: t.artist || '', dur: t.dur || 0, thumb: t.thumb || thumbFor(id) };
+    const cur = d.tracks[id] || {};
+    d.tracks[id] = {
+      title: good(cur.title) ? cur.title : t.title,
+      artist: good(cur.artist) ? cur.artist : t.artist,
+      dur: Number(cur.dur) || t.dur,
+      thumb: cur.thumb || t.thumb
+    };
   });
+}
+
+/* Brani salvati senza metadati (solo il codice YouTube come titolo): una
+   chiamata videos.list li completa, così il nome compare anche in auto. */
+const repairTried = new Set();
+let repairing = false;
+async function repairTitles() {
+  if (repairing || !hasKey()) return;
+  const bad = Object.entries(store.data.tracks || {})
+    .filter(([id, t]) => !repairTried.has(id) && (!t || !String(t.title || '').trim() || String(t.title) === String(id)))
+    .map(([id]) => id);
+  if (!bad.length) return;
+  bad.forEach(id => repairTried.add(id));
+  repairing = true;
+  try {
+    const found = await fillTitles(bad);
+    const ids = Object.keys(found);
+    if (!ids.length) return;
+    await store.save(d => {
+      for (const id of ids) {
+        const cur = d.tracks[id] || {};
+        if (String(cur.title || '').trim() && String(cur.title) !== String(id)) continue;
+        d.tracks[id] = {
+          title: found[id].title || cur.title || id,
+          artist: found[id].artist || cur.artist || '',
+          dur: Number(cur.dur) || 0,
+          thumb: cur.thumb || found[id].thumb || thumbFor(id)
+        };
+      }
+    });
+  } catch (e) {
+    /* la riparazione è un extra: senza rete o senza quota resta com'è */
+  } finally {
+    repairing = false;
+  }
 }
 
 const isFav = id => (store.data.favorites || []).includes(id);
@@ -767,7 +814,7 @@ document.addEventListener('click', async (e) => {
   }
 
   if (act === 'hist-fav') {
-    await toggleFav(node.dataset.id);
+    await toggleFav(node.dataset.id, trackOf(node.dataset.id));
     toast(isFav(node.dataset.id) ? 'Aggiunto ai preferiti' : 'Tolto dai preferiti');
     render(true);
     return;
@@ -778,7 +825,7 @@ document.addEventListener('click', async (e) => {
   if (act === 'sheet-fav' && sheet?.track) {
     const t = sheet.track;
     const wasFav = isFav(t.id);
-    await toggleFav(t.id);
+    await toggleFav(t.id, t);
     closeSheet();
     toast(wasFav ? 'Tolto dai preferiti' : 'Aggiunto ai preferiti');
     render(true);
@@ -809,13 +856,13 @@ document.addEventListener('click', async (e) => {
   }
 
   if (act === 'search-fav') {
-    await toggleFav(node.dataset.id);
+    await toggleFav(node.dataset.id, search.results.find(x => x.id === node.dataset.id));
     render(true);
     return;
   }
 
   if (act === 'pl-fav') {
-    await toggleFav(node.dataset.id);
+    await toggleFav(node.dataset.id, trackOf(node.dataset.id));
     render(true);
     return;
   }
@@ -1072,6 +1119,6 @@ document.addEventListener('focusout', (e) => {
   setTimeout(() => { if (dirty && !isEditing()) render(true); }, 0);
 });
 
-store.onChange(() => render());
+store.onChange(() => { render(); repairTitles(); });
 render(true);
 store.init();
