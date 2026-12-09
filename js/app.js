@@ -80,11 +80,12 @@ const isRadioFav = id => (store.data.radioFavs || []).includes(id);
 
 async function toggleRadioFav(id) {
   if (!id) return;
+  // Lo stato finale si decide prima della scrittura: se Firestore ripete la
+  // transazione (due dispositivi che scrivono insieme) il risultato non cambia.
+  const add = !isRadioFav(id);
   await store.save(d => {
-    d.radioFavs = d.radioFavs || [];
-    const i = d.radioFavs.indexOf(id);
-    if (i >= 0) d.radioFavs.splice(i, 1);
-    else d.radioFavs.unshift(id);
+    d.radioFavs = (d.radioFavs || []).filter(x => x !== id);
+    if (add) d.radioFavs.unshift(id);
   });
 }
 
