@@ -17,6 +17,7 @@ export function emptyData() {
     tracks: {},      // trackId -> { title, artist, dur, thumb }  (ex db.tmap)
     favorites: [],   // [trackId]
     history: [],     // [trackId] ultimi ascoltati in auto (max 60, scritti da PandaDrive)
+    radioFavs: [],   // [stationId] radio preferite, condivise con PandaDrive
     stations: [],    // [{ id, name, url, logo }] radio aggiunte qui
     catalog: []      // [{ id, name, url, logo }] radio che PandaDrive ha già
   };
@@ -45,6 +46,7 @@ export function normalize(raw) {
   if (raw.tracks && typeof raw.tracks === 'object') out.tracks = raw.tracks;
   if (Array.isArray(raw.favorites)) out.favorites = raw.favorites.filter(id => typeof id === 'string' && id);
   if (Array.isArray(raw.history)) out.history = raw.history.filter(id => typeof id === 'string' && id).slice(0, 60);
+  if (Array.isArray(raw.radioFavs)) out.radioFavs = raw.radioFavs.filter(id => typeof id === 'string' && id);
   if (Array.isArray(raw.stations)) out.stations = raw.stations.filter(s => s && typeof s.url === 'string' && s.url);
   if (Array.isArray(raw.catalog)) out.catalog = raw.catalog.filter(s => s && typeof s.url === 'string' && s.url);
   return out;

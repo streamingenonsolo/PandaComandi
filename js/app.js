@@ -1,4 +1,4 @@
-import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=6';
+import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=7';
 import { firebaseConfig } from './firebase-config.js?v=3';
 import { searchSongs, hasKey, cacheStats, clearCache } from './youtube.js?v=3';
 
@@ -22,6 +22,7 @@ let sheet = null;
 let search = { q: '', loading: false, results: [], error: '', fromCache: false, cachedAt: 0 };
 let favPane = 'favs';   // 'favs' | 'history'
 let radioQuery = '';
+let radioFavOnly = false;
 
 /* ---------------- dati ---------------- */
 
@@ -71,6 +72,21 @@ const radioArt = r => {
 const radioHost = r => {
   try { return new URL(String(r.url || '')).host; } catch (e) { return String(r.url || ''); }
 };
+
+/* Id della radio come lo usa PandaDrive: le radio aggiunte dal telefono
+   arrivano in auto con il prefisso «pc-». */
+const radioFavId = r => (r && r.source === 'phone' ? 'pc-' + r.id : String((r && r.id) || ''));
+const isRadioFav = id => (store.data.radioFavs || []).includes(id);
+
+async function toggleRadioFav(id) {
+  if (!id) return;
+  await store.save(d => {
+    d.radioFavs = d.radioFavs || [];
+    const i = d.radioFavs.indexOf(id);
+    if (i >= 0) d.radioFavs.splice(i, 1);
+    else d.radioFavs.unshift(id);
+  });
+}
 
 async function addTrackTo(playlistId, rawTrack) {
   const pl = store.data.playlists[playlistId];
@@ -352,9 +368,11 @@ function favsView() {
 function radioView() {
   const all = radioList();
   const q = radioQuery.trim().toLowerCase();
-  const list = q
+  let list = q
     ? all.filter(r => [r.name, r.cat, r.url].some(v => String(v || '').toLowerCase().includes(q)))
     : all;
+  if (radioFavOnly) list = list.filter(r => isRadioFav(radioFavId(r)));
+  const favCount = all.filter(r => isRadioFav(radioFavId(r))).length;
 
   return `
   <section class="card">
@@ -362,15 +380,18 @@ function radioView() {
       <h2>Radio</h2>
       <button class="btn primary sm" data-act="new-radio">${ic('plus')} Nuova</button>
     </div>
-    <p class="muted">Le radio di PandaDrive. Tocca una radio per cambiarne nome, indirizzo e dettagli.</p>
+    <p class="muted">Le radio di PandaDrive. Tocca una radio per cambiarne nome, indirizzo e dettagli. Il cuore la mette nei preferiti.</p>
     <form class="searchbar" data-act="radio-form">
       ${ic('search')}
       <input name="q" placeholder="Cerca una radio" value="${esc(radioQuery)}" autocomplete="off" enterkeyhint="search">
     </form>
+    <div class="row">
+      <button class="btn ${radioFavOnly ? 'primary' : 'ghost'} sm" data-act="radio-fav-filter">${ic('heart')} Preferite ${favCount}</button>
+    </div>
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>${q ? 'Trovate' : 'Elenco'}</h2><span class="chip">${list.length}</span></div>
+    <div class="card-head"><h2>${q ? 'Trovate' : (radioFavOnly ? 'Preferite' : 'Elenco')}</h2><span class="chip">${list.length}</span></div>
     ${list.length ? `
       <ul class="list">
         ${list.map(r => `
@@ -382,13 +403,14 @@ function radioView() {
             </div>
             ${r.edited ? '<span class="pill">modificata</span>' : ''}
             ${r.source === 'phone' ? '<span class="pill">mia</span>' : ''}
+            <button class="icon xs ${isRadioFav(radioFavId(r)) ? 'is-fav' : ''}" data-act="radio-fav" data-id="${esc(radioFavId(r))}" aria-label="${isRadioFav(radioFavId(r)) ? 'Togli dai preferiti' : 'Metti nei preferiti'}">${ic('heart')}</button>
             ${ic('pen', 'chev')}
           </li>`).join('')}
       </ul>`
       : `<div class="empty-state">
            ${ic('radio')}
-           <b>${q ? 'Nessuna radio' : 'Nessuna radio in auto'}</b>
-           <span>${q ? 'Prova con un altro nome.' : 'Aggiungi una radio con il pulsante Nuova.'}</span>
+           <b>${q ? 'Nessuna radio' : (radioFavOnly ? 'Nessuna radio preferita' : 'Nessuna radio in auto')}</b>
+           <span>${q ? 'Prova con un altro nome.' : (radioFavOnly ? 'Tocca il cuore accanto a una radio.' : 'Aggiungi una radio con il pulsante Nuova.')}</span>
          </div>`}
   </section>`;
 }
@@ -879,6 +901,21 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  if (act === 'radio-fav') {
+    const id = node.dataset.id;
+    const was = isRadioFav(id);
+    await toggleRadioFav(id);
+    toast(was ? 'Tolta dalle radio preferite' : 'Aggiunta alle radio preferite');
+    render(true);
+    return;
+  }
+
+  if (act === 'radio-fav-filter') {
+    radioFavOnly = !radioFavOnly;
+    render(true);
+    return;
+  }
+
   if (act === 'edit-radio') {
     const radio = radioList().find(r => sameId(r.id, node.dataset.id));
     if (!radio) return;
@@ -891,6 +928,7 @@ document.addEventListener('click', async (e) => {
     closeSheet();
     await store.save(d => {
       d.stations = (d.stations || []).filter(s => !sameId(s.id, id));
+      d.radioFavs = (d.radioFavs || []).filter(x => !sameId(x, id) && !sameId(x, 'pc-' + id));
     });
     render(true);
     toast('Radio eliminata');
