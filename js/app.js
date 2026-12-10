@@ -647,12 +647,12 @@ function alertView(text) {
   return `<div class="alert">${esc(text)}</div>`;
 }
 
-/* Titoli più lunghi della riga: il testo scorre piano avanti e indietro, così
-   il nome del brano si legge per intero. Vale per ogni elenco: playlist,
-   ricerca, preferiti, cronologia e radio. */
-function fitTitles(root) {
+/* Titoli e artisti più lunghi della riga: il testo scorre piano avanti e
+   indietro, così si legge tutto. Vale per ogni elenco: playlist, ricerca,
+   preferiti, cronologia e radio. */
+function fitLines(root) {
   if (!root) return;
-  root.querySelectorAll('.tile .grow b').forEach(b => {
+  root.querySelectorAll('.tile .grow b, .tile .grow .meta').forEach(b => {
     let span = b.firstElementChild;
     if (!span || !span.classList.contains('mq-t')) {
       span = document.createElement('span');
@@ -675,7 +675,7 @@ function fitTitles(root) {
 let fitTimer = 0;
 window.addEventListener('resize', () => {
   clearTimeout(fitTimer);
-  fitTimer = setTimeout(() => fitTitles(el('#view')), 200);
+  fitTimer = setTimeout(() => fitLines(el('#view')), 200);
 });
 
 function render(force) {
@@ -717,7 +717,7 @@ function render(force) {
   else if (tab === 'radio') html += radioView();
   else html += autoView();
   view.innerHTML = html;
-  fitTitles(view);
+  fitLines(view);
 }
 
 async function runSearch(query, force = false) {
