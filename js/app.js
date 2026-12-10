@@ -1,7 +1,7 @@
-import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=8';
+import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9';
 import { firebaseConfig } from './firebase-config.js?v=3';
 import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=6';
-import { QUOTA_LIMITS, todayQuota, nextPacificReset, addSpend, setQuotaSink } from './quota.js?v=1';
+import { QUOTA_LIMITS, quotaTotal, nextPacificReset, addSpend, setQuotaSink } from './quota.js?v=2';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,7 +25,7 @@ setQuotaSink((kind, n) => {
 });
 
 function quotaState() {
-  const q = todayQuota(store.data.quota);
+  const q = quotaTotal(store.data.quota);
   const reset = nextPacificReset();
   const left = Math.max(0, reset - Date.now());
   const h = Math.floor(left / 3600000);
@@ -63,7 +63,7 @@ function quotaCard() {
         <small>restano ${fmtNum(s.unitsLeft)} unità</small>
       </div>
     </div>
-    <p class="muted">Contate insieme le chiamate di PandaComandi e di PandaDrive. Si azzera alle ${s.clock} (tra ${s.left}), cioè a mezzanotte del Pacifico: è la regola di YouTube.</p>
+    <p class="muted">Contate insieme le chiamate di PandaComandi e di PandaDrive, senza contarle due volte. Si azzera alle ${s.clock} (tra ${s.left}), cioè a mezzanotte del Pacifico: è la regola di YouTube.</p>
     <p class="muted tiny">search.list: 1 chiamata su 100 al giorno · videos.list e simili: 1 unità su 10.000 al giorno.</p>
   </section>`;
 }

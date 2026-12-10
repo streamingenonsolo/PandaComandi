@@ -9,7 +9,8 @@
    - i tetti si azzerano a mezzanotte del Pacifico: in Italia sono le
      09:00 d'inverno e le 10:00 d'estate (ora legale).
    PandaComandi e PandaDrive scrivono lo stesso contatore nel documento
-   Firestore condiviso, quindi i numeri si sommano.
+   Firestore condiviso, ma ognuno tocca solo il proprio lato (qui
+   `comandi`), quindi i numeri si sommano senza contarsi due volte.
    ------------------------------------------------------------------ */
 
 export const QUOTA_LIMITS = { search: 100, units: 10000 };
@@ -35,15 +36,34 @@ export function nextPacificReset(ts = Date.now()) {
   return hi;
 }
 
-/* Contatore di oggi: se il giorno salvato è un altro, si riparte da zero. */
+const sideOf = raw => {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  return {
+    search: Math.max(0, Math.round(Number(s.search) || 0)),
+    units: Math.max(0, Math.round(Number(s.units) || 0))
+  };
+};
+
+/* Contatore di oggi diviso per app. Questo programma scrive solo il lato
+   `comandi`; il lato `drive` lo scrive PandaDrive. Così nessuna fusione deve
+   sommare due totali e il numero non si conta due volte.
+   Se il giorno salvato è un altro, si riparte da zero. */
 export function todayQuota(raw) {
   const day = pacificDay();
   const q = raw && typeof raw === 'object' ? raw : {};
-  if (String(q.day || '') !== day) return { day, search: 0, units: 0 };
+  if (String(q.day || '') !== day) {
+    return { day, drive: { search: 0, units: 0 }, comandi: { search: 0, units: 0 } };
+  }
+  return { day, drive: sideOf(q.drive), comandi: sideOf(q.comandi) };
+}
+
+/* Somma dei due lati: è il numero che si mostra. */
+export function quotaTotal(raw) {
+  const q = todayQuota(raw);
   return {
-    day,
-    search: Math.max(0, Math.round(Number(q.search) || 0)),
-    units: Math.max(0, Math.round(Number(q.units) || 0))
+    day: q.day,
+    search: q.drive.search + q.comandi.search,
+    units: q.drive.units + q.comandi.units
   };
 }
 
@@ -51,8 +71,8 @@ export function todayQuota(raw) {
 export function addSpend(raw, kind, n = 1) {
   const q = todayQuota(raw);
   const add = Math.max(1, Math.round(Number(n) || 1));
-  if (kind === 'search') q.search += add;
-  else q.units += add;
+  if (kind === 'search') q.comandi.search += add;
+  else q.comandi.units += add;
   return q;
 }
 

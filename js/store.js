@@ -20,7 +20,9 @@ export function emptyData() {
     radioFavs: [],   // [stationId] radio preferite, condivise con PandaDrive
     stations: [],    // [{ id, name, url, logo }] radio aggiunte qui
     catalog: [],     // [{ id, name, url, logo }] radio che PandaDrive ha già
-    quota: { day: '', search: 0, units: 0 }   // quota YouTube usata oggi (Pacifico)
+    // quota YouTube di oggi (giorno del Pacifico), divisa per app:
+    // `drive` la scrive PandaDrive, `comandi` la scrive questo programma.
+    quota: { day: '', drive: { search: 0, units: 0 }, comandi: { search: 0, units: 0 } }
   };
 }
 
@@ -51,11 +53,15 @@ export function normalize(raw) {
   if (Array.isArray(raw.stations)) out.stations = raw.stations.filter(s => s && typeof s.url === 'string' && s.url);
   if (Array.isArray(raw.catalog)) out.catalog = raw.catalog.filter(s => s && typeof s.url === 'string' && s.url);
   if (raw.quota && typeof raw.quota === 'object') {
+    const side = s => ({
+      search: Math.max(0, Math.round(Number(s && s.search) || 0)),
+      units: Math.max(0, Math.round(Number(s && s.units) || 0))
+    });
     const q = raw.quota;
     out.quota = {
       day: String(q.day || ''),
-      search: Math.max(0, Math.round(Number(q.search) || 0)),
-      units: Math.max(0, Math.round(Number(q.units) || 0))
+      drive: side(q.drive),
+      comandi: side(q.comandi)
     };
   }
   return out;
