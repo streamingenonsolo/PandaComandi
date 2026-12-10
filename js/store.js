@@ -19,7 +19,8 @@ export function emptyData() {
     history: [],     // [trackId] ultimi ascoltati in auto (max 60, scritti da PandaDrive)
     radioFavs: [],   // [stationId] radio preferite, condivise con PandaDrive
     stations: [],    // [{ id, name, url, logo }] radio aggiunte qui
-    catalog: []      // [{ id, name, url, logo }] radio che PandaDrive ha già
+    catalog: [],     // [{ id, name, url, logo }] radio che PandaDrive ha già
+    quota: { day: '', search: 0, units: 0 }   // quota YouTube usata oggi (Pacifico)
   };
 }
 
@@ -49,6 +50,14 @@ export function normalize(raw) {
   if (Array.isArray(raw.radioFavs)) out.radioFavs = raw.radioFavs.filter(id => typeof id === 'string' && id);
   if (Array.isArray(raw.stations)) out.stations = raw.stations.filter(s => s && typeof s.url === 'string' && s.url);
   if (Array.isArray(raw.catalog)) out.catalog = raw.catalog.filter(s => s && typeof s.url === 'string' && s.url);
+  if (raw.quota && typeof raw.quota === 'object') {
+    const q = raw.quota;
+    out.quota = {
+      day: String(q.day || ''),
+      search: Math.max(0, Math.round(Number(q.search) || 0)),
+      units: Math.max(0, Math.round(Number(q.units) || 0))
+    };
+  }
   return out;
 }
 

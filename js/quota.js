@@ -1,0 +1,71 @@
+/* PandaComandi · quota YouTube
+   ------------------------------------------------------------------
+   Regole Google (YouTube Data API v3, pagina «Quota Calculator»):
+   - search.list ha un tetto suo: 100 chiamate al giorno, 1 unità a
+     chiamata;
+   - tutte le altre chiamate (videos.list, playlistItems.list, …) usano
+     un tetto comune di 10.000 unità al giorno; videos.list costa 1 unità;
+   - anche una chiamata sbagliata costa almeno 1 unità;
+   - i tetti si azzerano a mezzanotte del Pacifico: in Italia sono le
+     09:00 d'inverno e le 10:00 d'estate (ora legale).
+   PandaComandi e PandaDrive scrivono lo stesso contatore nel documento
+   Firestore condiviso, quindi i numeri si sommano.
+   ------------------------------------------------------------------ */
+
+export const QUOTA_LIMITS = { search: 100, units: 10000 };
+
+/* Giorno della quota: quello del Pacifico, non quello del telefono. */
+export function pacificDay(ts = Date.now()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Los_Angeles',
+    year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date(ts));
+}
+
+/* Momento in cui la quota riparte (prossima mezzanotte del Pacifico). */
+export function nextPacificReset(ts = Date.now()) {
+  const day = pacificDay(ts);
+  let lo = ts;
+  let hi = ts + 26 * 3600 * 1000;
+  while (hi - lo > 60000) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (pacificDay(mid) === day) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
+/* Contatore di oggi: se il giorno salvato è un altro, si riparte da zero. */
+export function todayQuota(raw) {
+  const day = pacificDay();
+  const q = raw && typeof raw === 'object' ? raw : {};
+  if (String(q.day || '') !== day) return { day, search: 0, units: 0 };
+  return {
+    day,
+    search: Math.max(0, Math.round(Number(q.search) || 0)),
+    units: Math.max(0, Math.round(Number(q.units) || 0))
+  };
+}
+
+/* Aggiunge una spesa: 'search' per search.list, 'units' per le altre chiamate. */
+export function addSpend(raw, kind, n = 1) {
+  const q = todayQuota(raw);
+  const add = Math.max(1, Math.round(Number(n) || 1));
+  if (kind === 'search') q.search += add;
+  else q.units += add;
+  return q;
+}
+
+/* Chi ascolta le spese: app.js lo collega al documento Firestore. */
+let sink = null;
+export function setQuotaSink(fn) {
+  sink = typeof fn === 'function' ? fn : null;
+}
+
+export function report(kind, n = 1) {
+  try {
+    if (sink) sink(kind, n);
+  } catch (e) {
+    /* il conteggio è un extra: non deve mai fermare una ricerca */
+  }
+}

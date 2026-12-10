@@ -1,4 +1,5 @@
 import { YOUTUBE_API_KEY } from './youtube-config.js';
+import { report } from './quota.js?v=1';
 
 const API = 'https://www.googleapis.com/youtube/v3';
 const SEARCH_LIMIT = 30; // risultati chiesti a YouTube (prima del filtro)
@@ -227,6 +228,7 @@ export async function searchSongs(query, { limit = SEARCH_LIMIT, force = false, 
     + `&q=${encodeURIComponent(q)}&key=${YOUTUBE_API_KEY}`;
 
   const res = await fetch(url, { cache: 'no-store' });
+  report('search', 1);   // search.list: 1 chiamata del tetto delle 100
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(apiError(data, res.status));
 
@@ -258,6 +260,7 @@ export async function fillTitles(ids) {
   if (!list.length || !YOUTUBE_API_KEY) return out;
 
   const res = await fetch(`${API}/videos?part=snippet&id=${list.join(',')}&key=${YOUTUBE_API_KEY}`, { cache: 'no-store' });
+  report('units', 1);   // videos.list: 1 unità del tetto delle 10.000
   if (!res.ok) return out;
   const data = await res.json().catch(() => ({}));
   for (const it of data.items || []) {
@@ -279,6 +282,7 @@ async function fillDurations(items) {
   try {
     const ids = items.map(t => t.id).join(',');
     const res = await fetch(`${API}/videos?part=contentDetails&id=${ids}&key=${YOUTUBE_API_KEY}`, { cache: 'no-store' });
+    report('units', 1);   // videos.list: 1 unità del tetto delle 10.000
     if (!res.ok) return;
     const data = await res.json().catch(() => ({}));
     const byId = {};
