@@ -663,7 +663,7 @@ function fitTitles(root) {
     }
     b.classList.remove('mq');
     b.style.removeProperty('--mq-x');
-    const over = span.scrollWidth - b.clientWidth;
+    const over = Math.ceil(span.getBoundingClientRect().width) - b.clientWidth;
     if (over <= 4) return;
     b.style.setProperty('--mq-x', (-over) + 'px');
     // circa 28 px al secondo: la corsa dura quanto serve, tra 6 e 20 secondi
