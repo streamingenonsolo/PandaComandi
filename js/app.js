@@ -1,7 +1,7 @@
 import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9';
 import { firebaseConfig } from './firebase-config.js?v=3';
 import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=6';
-import { QUOTA_LIMITS, quotaTotal, nextPacificReset, addSpend, setQuotaSink } from './quota.js?v=2';
+import { QUOTA_LIMITS, quotaTotal, nextPacificReset, addSpend, putComandi, setQuotaSink } from './quota.js?v=3';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,9 +19,15 @@ const fmtDur = s => {
 
 /* Ogni chiamata a YouTube costa quota: la ricerca una chiamata del tetto
    delle 100, le altre chiamate unità del tetto delle 10.000. Il contatore
-   finisce nel documento Firestore, quindi si somma a quello di PandaDrive. */
+   finisce nel documento Firestore, quindi si somma a quello di PandaDrive.
+   Il numero del lato `comandi` si conta qui, una volta per chiamata vera, e
+   si scrive come valore assoluto: se la transazione riprova, non raddoppia. */
+let ownComandi = null;
 setQuotaSink((kind, n) => {
-  store.save(d => { d.quota = addSpend(d.quota, kind, n); });
+  if (!ownComandi) ownComandi = todayQuota(store.data.quota);
+  ownComandi = addSpend(ownComandi, kind, n);
+  const mine = ownComandi;
+  store.save(d => { d.quota = putComandi(d.quota, mine); });
 });
 
 function quotaState() {

@@ -76,6 +76,20 @@ export function addSpend(raw, kind, n = 1) {
   return q;
 }
 
+/* Mette nel documento il totale del lato `comandi` come valore assoluto.
+   Serve perché una transazione Firestore può riprovare più volte lo stesso
+   salvataggio: con un valore assoluto il secondo tentativo non aggiunge
+   niente, con un incremento contava due o tre volte la stessa chiamata. */
+export function putComandi(raw, own) {
+  const q = todayQuota(raw);
+  const o = todayQuota(own);
+  q.comandi = {
+    search: Math.max(q.comandi.search, o.comandi.search),
+    units: Math.max(q.comandi.units, o.comandi.units)
+  };
+  return q;
+}
+
 /* Chi ascolta le spese: app.js lo collega al documento Firestore. */
 let sink = null;
 export function setQuotaSink(fn) {
