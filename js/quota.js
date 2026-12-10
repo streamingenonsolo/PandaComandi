@@ -1,10 +1,10 @@
 /* PandaComandi · quota YouTube
    ------------------------------------------------------------------
    Regole Google (YouTube Data API v3, pagina «Quota Calculator»):
-   - search.list ha un tetto suo: 100 chiamate al giorno, 1 unità a
-     chiamata;
-   - tutte le altre chiamate (videos.list, playlistItems.list, …) usano
-     un tetto comune di 10.000 unità al giorno; videos.list costa 1 unità;
+   - il tetto giornaliero è 10.000 unità per tutte le chiamate;
+   - search.list costa 100 unità, quindi al massimo 100 ricerche al
+     giorno;
+   - videos.list, playlistItems.list e simili costano 1 unità;
    - anche una chiamata sbagliata costa almeno 1 unità;
    - i tetti si azzerano a mezzanotte del Pacifico: in Italia sono le
      09:00 d'inverno e le 10:00 d'estate (ora legale).
@@ -14,6 +14,10 @@
    ------------------------------------------------------------------ */
 
 export const QUOTA_LIMITS = { search: 100, units: 10000 };
+
+/* Costo di una search.list: 100 unità del tetto comune. I due contatori non
+   sono indipendenti, perché le ricerche mangiano le stesse unità. */
+export const SEARCH_COST = 100;
 
 /* Giorno della quota: quello del Pacifico, non quello del telefono. */
 export function pacificDay(ts = Date.now()) {
@@ -57,14 +61,21 @@ export function todayQuota(raw) {
   return { day, drive: sideOf(q.drive), comandi: sideOf(q.comandi) };
 }
 
-/* Somma dei due lati: è il numero che si mostra. */
+/* Somma dei due lati: è il numero che si mostra. `other` sono le chiamate che
+   costano 1 unità; `units` è il consumo vero, ricerche comprese. */
 export function quotaTotal(raw) {
   const q = todayQuota(raw);
-  return {
-    day: q.day,
-    search: q.drive.search + q.comandi.search,
-    units: q.drive.units + q.comandi.units
-  };
+  const search = q.drive.search + q.comandi.search;
+  const other = q.drive.units + q.comandi.units;
+  return { day: q.day, search, other, units: other + search * SEARCH_COST };
+}
+
+/* Quanto resta: le ricerche finiscono al primo dei due tetti. */
+export function quotaLeft(raw) {
+  const t = quotaTotal(raw);
+  const units = Math.max(0, QUOTA_LIMITS.units - t.units);
+  const bySearch = Math.max(0, QUOTA_LIMITS.search - t.search);
+  return { search: Math.min(bySearch, Math.floor(units / SEARCH_COST)), units };
 }
 
 /* Aggiunge una spesa: 'search' per search.list, 'units' per le altre chiamate. */
