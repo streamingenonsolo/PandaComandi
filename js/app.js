@@ -650,8 +650,27 @@ function alertView(text) {
 /* Titoli e artisti più lunghi della riga: il testo scorre piano avanti e
    indietro, così si legge tutto. Vale per ogni elenco: playlist, ricerca,
    preferiti, cronologia e radio. */
+const mqPhase = new Map();   // testo -> millisecondi già scorsi nell'animazione
+
+/* Salva il punto raggiunto da ogni testo che sta scorrendo. Si chiama prima di
+   ridisegnare la pagina: la nuova riga riparte da lì, non da capo. */
+function mqSaveLive(root) {
+  if (!root) return;
+  root.querySelectorAll('.tile .grow .mq').forEach(b => {
+    const span = b.firstElementChild;
+    if (!span || typeof span.getAnimations !== 'function') return;
+    const a = span.getAnimations()[0];
+    if (!a || typeof a.currentTime !== 'number') return;
+    // il ritardo negativo (--delay) sposta già avanti l'animazione: si conta
+    const delay = parseFloat(getComputedStyle(span).animationDelay) * 1000 || 0;
+    mqPhase.set(span.textContent, Math.max(0, a.currentTime - delay));
+  });
+  if (mqPhase.size > 400) mqPhase.clear();
+}
+
 function fitLines(root) {
   if (!root) return;
+  mqSaveLive(root);
   root.querySelectorAll('.tile .grow b, .tile .grow .meta').forEach(b => {
     let span = b.firstElementChild;
     if (!span || !span.classList.contains('mq-t')) {
@@ -663,12 +682,20 @@ function fitLines(root) {
     }
     b.classList.remove('mq');
     b.style.removeProperty('--mq-x');
+    span.style.removeProperty('animation-delay');
     const over = Math.ceil(span.getBoundingClientRect().width) - b.clientWidth;
     if (over <= 4) return;
     b.style.setProperty('--mq-x', (-over) + 'px');
     // circa 28 px al secondo: la corsa dura quanto serve, tra 6 e 20 secondi
-    b.style.setProperty('--mq-dur', Math.max(6, Math.min(20, (b.clientWidth + over) / 28)).toFixed(1) + 's');
+    const dur = Math.max(6, Math.min(20, (b.clientWidth + over) / 28)).toFixed(1);
+    b.style.setProperty('--mq-dur', dur + 's');
     b.classList.add('mq');
+    const was = mqPhase.get(span.textContent);
+    if (was) {
+      // un giro completo (avanti e indietro) dura il doppio della corsa
+      const cycle = 2 * parseFloat(dur) * 1000;
+      span.style.animationDelay = '-' + Math.round(was % cycle) + 'ms';
+    }
   });
 }
 
@@ -716,6 +743,7 @@ function render(force) {
   else if (tab === 'favs') html += favsView();
   else if (tab === 'radio') html += radioView();
   else html += autoView();
+  mqSaveLive(view);   // i testi che scorrono riprendono dal punto in cui sono
   view.innerHTML = html;
   fitLines(view);
 }
