@@ -1,7 +1,7 @@
 import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9';
 import { firebaseConfig } from './firebase-config.js?v=3';
 import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=6';
-import { QUOTA_LIMITS, quotaTotal, nextPacificReset, addSpend, putComandi, setQuotaSink } from './quota.js?v=3';
+import { QUOTA_LIMITS, todayQuota, quotaTotal, nextPacificReset, addSpend, putComandi, setQuotaSink } from './quota.js?v=3';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

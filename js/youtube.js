@@ -1,5 +1,5 @@
 import { YOUTUBE_API_KEY } from './youtube-config.js';
-import { report } from './quota.js?v=2';
+import { report } from './quota.js?v=3';
 
 const API = 'https://www.googleapis.com/youtube/v3';
 const SEARCH_LIMIT = 30; // risultati chiesti a YouTube (prima del filtro)
