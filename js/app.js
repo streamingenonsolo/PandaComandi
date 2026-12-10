@@ -1,6 +1,6 @@
 import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=7';
 import { firebaseConfig } from './firebase-config.js?v=3';
-import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=4';
+import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=5';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,7 +19,7 @@ let tab = 'playlists';
 let openPlaylist = null;
 let dirty = false;
 let sheet = null;
-let search = { q: '', loading: false, results: [], error: '', fromCache: false, cachedAt: 0 };
+let search = { q: '', loading: false, results: [], error: '', fromCache: false, cachedAt: 0, includeLong: false };
 let favPane = 'favs';   // 'favs' | 'history'
 let radioQuery = '';
 let radioFavOnly = false;
@@ -311,6 +311,10 @@ function searchView() {
     ${search.error ? `<div class="alert">${esc(search.error)}</div>` : ''}
     ${search.loading ? '<p class="muted">Cerco su YouTube…</p>' : ''}
     <p class="muted">Tocca ${ic('heart')} per mettere un brano nei preferiti, ${ic('plus')} per aggiungerlo a una playlist.</p>
+    <div class="row">
+      <button class="btn ${search.includeLong ? 'primary' : 'ghost'} sm" data-act="search-long">${ic('clock')} ${search.includeLong ? 'Mix lunghi inclusi' : 'Solo brani (no mix lunghi)'}</button>
+    </div>
+    <p class="muted">${search.includeLong ? 'Mostro tutto: mix, compilation e podcast fino a 3 ore.' : 'Restano fuori mix e compilation oltre 15 minuti: i risultati sono i brani.'}</p>
   </section>
 
   <section class="card">
@@ -693,7 +697,7 @@ async function runSearch(query, force = false) {
   search.error = '';
   render(true);
   try {
-    const out = await searchSongs(q, { force });
+    const out = await searchSongs(q, { force, includeLong: search.includeLong });
     search.results = out.results;
     search.fromCache = !!out.fromCache;
     search.cachedAt = out.savedAt || 0;
@@ -985,6 +989,13 @@ document.addEventListener('click', async (e) => {
 
   if (act === 'search-refresh') {
     await runSearch(search.q, true);
+    return;
+  }
+
+  if (act === 'search-long') {
+    search.includeLong = !search.includeLong;
+    if (search.q.length >= 2) await runSearch(search.q);
+    else render(true);
     return;
   }
 

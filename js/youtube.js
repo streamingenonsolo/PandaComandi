@@ -1,7 +1,79 @@
 import { YOUTUBE_API_KEY } from './youtube-config.js';
 
 const API = 'https://www.googleapis.com/youtube/v3';
-const SEARCH_LIMIT = 20; // risultati per ricerca
+const SEARCH_LIMIT = 30; // risultati chiesti a YouTube (prima del filtro)
+const KEEP_LIMIT = 20;   // risultati mostrati dopo il filtro
+
+/* ------------------------------------------------------------------
+   FILTRO "BRANI, NON MIX"
+   La ricerca di YouTube mette davanti anche mix da un'ora, compilation
+   e podcast: qui restano fuori. Un brano dura pochi minuti, quindi
+   sopra i 15 minuti si scarta, salvo che la ricerca chieda un mix.
+   ------------------------------------------------------------------ */
+const SONG_MAX = 15 * 60;      // oltre: mix, compilation, podcast
+const SONG_MIN = 20;           // sotto: clip, anteprime, shorts
+const LONG_MAX = 3 * 60 * 60;  // con "mix lunghi" attivi: massimo 3 ore
+
+// Parole che dicono "qui il lungo va bene".
+const LONG_INTENT = /\b(mix|mega ?mix|medley|dj ?set|live ?set|concerto|concert|live|dal vivo|album|full|completo|completa|compilation|raccolta|podcast|sleep|dormire|per dormire|study|studio|strumentale|strumentali|instrumental|lo-?fi|hours?|ora|ore|maratona|playlist|non ?stop|radio)\b/i;
+
+// Titoli che sono quasi sempre raccolte, non il brano che cerchi.
+const COMPILATION = /(\b\d+\s*(?:hours?|ore|hrs?|h)\b|\bhours? of\b|mega ?mix|non ?stop|compilation|full album|album completo|raccolta|greatest hits|best of|top \d+|playlist|sleep|per dormire|study|studio|meditation|rilassante)/i;
+
+const NOISE_WORDS = new Set(['the', 'of', 'a', 'il', 'lo', 'la', 'i', 'gli', 'le', 'di', 'da', 'e', 'and', 'official', 'video', 'audio', 'lyrics', 'lyric', 'testo', 'hd', 'hq', 'feat', 'ft']);
+
+function fold(text) {
+  return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+function queryTokens(query) {
+  return fold(query).split(/[^a-z0-9]+/).filter(w => w.length > 1 && !NOISE_WORDS.has(w));
+}
+
+/**
+ * Sceglie i risultati utili: via mix e compilation, poi i più vicini
+ * alla ricerca in cima.
+ */
+function pickSongs(results, query, { includeLong = false } = {}) {
+  const longOk = includeLong || LONG_INTENT.test(fold(query));
+  const maxDur = longOk ? LONG_MAX : SONG_MAX;
+  const tokens = queryTokens(query);
+
+  const kept = [];
+  for (const t of results) {
+    const dur = Number(t.dur) || 0;
+    if (dur && dur < SONG_MIN) continue;                       // clip e shorts
+    if (dur > maxDur) continue;                                 // mix di ore
+    if (!longOk && COMPILATION.test(t.title)) continue;         // raccolte
+
+    const hay = fold(`${t.title} ${t.artist}`);
+    let score = 0;
+    for (const w of tokens) {
+      if (fold(t.title).includes(w)) score += 4;
+      else if (hay.includes(w)) score += 2;
+    }
+    if (dur && !longOk) {
+      if (dur > 8 * 60) score -= 2;                             // extended, live lunghi
+      if (dur < 60) score -= 2;                                 // teaser
+    }
+    kept.push({ track: t, score });
+  }
+
+  kept.sort((a, b) => b.score - a.score);
+
+  // al massimo due versioni con lo stesso titolo, così i risultati non si ripetono
+  const out = [];
+  const seen = new Map();
+  for (const { track } of kept) {
+    const base = fold(track.title).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').slice(0, 5).join(' ');
+    const n = seen.get(base) || 0;
+    if (n >= 2) continue;
+    seen.set(base, n + 1);
+    out.push(track);
+    if (out.length >= KEEP_LIMIT) break;
+  }
+  return out;
+}
 
 /* ------------------------------------------------------------------
    CACHE DELLE RICERCHE
@@ -61,7 +133,7 @@ function getCached(key) {
   const savedAt = Number(entry.savedAt) || 0;
   if (!savedAt || Date.now() - savedAt >= CACHE_TTL) return null;
 
-  const value = { savedAt, results: cleanResults(entry.results) };
+  const value = { savedAt, results: cleanResults(entry.results), key };
   MEMORY.set(key, value);
   return value;
 }
@@ -133,15 +205,20 @@ export function parseISODuration(iso) {
  * Cerca su YouTube usando prima la cache (24h).
  * @returns {Promise<{results: Array, fromCache: boolean, savedAt: number}>}
  */
-export async function searchSongs(query, { limit = SEARCH_LIMIT, force = false } = {}) {
+export async function searchSongs(query, { limit = SEARCH_LIMIT, force = false, includeLong = false } = {}) {
   const q = String(query || '').trim();
   if (q.length < 2) return { results: [], fromCache: false, savedAt: 0 };
   if (!YOUTUBE_API_KEY) throw new Error('Manca la chiave YouTube in js/youtube-config.js');
 
-  const key = normQuery(q);
+  // la ricerca con i mix lunghi ha una cache sua: stesso testo, risultati diversi
+  const key = normQuery(q) + (includeLong ? '|long' : '');
   if (!force) {
     const cached = getCached(key);
-    if (cached) return { results: cached.results, fromCache: true, savedAt: cached.savedAt };
+    if (cached) {
+      // ripulisce anche le ricerche salvate prima del filtro anti-mix
+      const results = pickSongs(cached.results, q, { includeLong });
+      return { results, fromCache: true, savedAt: cached.savedAt };
+    }
   }
 
   // videoEmbeddable=true: solo video riproducibili in iframe, cioè quelli
@@ -166,7 +243,7 @@ export async function searchSongs(query, { limit = SEARCH_LIMIT, force = false }
 
   await fillDurations(items);
 
-  const results = cleanResults(items);
+  const results = pickSongs(cleanResults(items), q, { includeLong });
   if (results.length) setCached(key, results);
   return { results, fromCache: false, savedAt: Date.now() };
 }
