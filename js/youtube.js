@@ -1,5 +1,5 @@
 import { YOUTUBE_API_KEY } from './youtube-config.js';
-import { report } from './quota.js?v=3';
+import { report } from './quota.js?v=4';
 
 const API = 'https://www.googleapis.com/youtube/v3';
 const SEARCH_LIMIT = 30; // risultati chiesti a YouTube (prima del filtro)
@@ -78,15 +78,18 @@ function pickSongs(results, query, { includeLong = false } = {}) {
 
 /* ------------------------------------------------------------------
    CACHE DELLE RICERCHE
-   Ogni search.list costa 100 unità delle 10.000 giornaliere, quindi
-   ripetere la stessa ricerca è il modo più stupido di bruciare quota.
-   Qui i risultati restano 24 ore in localStorage: la seconda volta la
-   ricerca è gratuita. Il pulsante ↻ in "Risultati" forza l'aggiornamento.
+   Ogni search.list costa 100 delle 10.000 unità giornaliere: ripetere la
+   stessa ricerca è il modo più stupido di bruciare quota. Qui i risultati
+   restano 24 ore in localStorage, quindi la seconda volta la ricerca è
+   gratuita. Il pulsante ↻ in "Risultati" forza l'aggiornamento.
+   Due richieste identiche partite insieme aspettano la stessa risposta
+   (PENDING), così un doppio tocco non costa due ricerche.
    ------------------------------------------------------------------ */
 const CACHE_KEY = 'pandacomandi-yt-search-v1';
 const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 ore
 const CACHE_MAX = 40;                  // quante ricerche conservare
 const MEMORY = new Map();              // copia di sessione, evita di rileggere localStorage
+const PENDING = new Map();             // ricerche in corso, per non ripeterle
 
 export const hasKey = () => Boolean(YOUTUBE_API_KEY);
 
@@ -222,13 +225,29 @@ export async function searchSongs(query, { limit = SEARCH_LIMIT, force = false, 
     }
   }
 
+  // stessa ricerca già in corso: si aspetta quella, non se ne fa una seconda
+  if (PENDING.has(key)) {
+    const same = await PENDING.get(key).catch(() => null);
+    if (same) return { results: same.results, fromCache: same.fromCache, savedAt: same.savedAt };
+  }
+
+  const job = searchRemote(q, { limit, includeLong, key });
+  PENDING.set(key, job);
+  try {
+    return await job;
+  } finally {
+    if (PENDING.get(key) === job) PENDING.delete(key);
+  }
+}
+
+async function searchRemote(q, { limit, includeLong, key }) {
   // videoEmbeddable=true: solo video riproducibili in iframe, cioè quelli
   // che PandaDrive riesce a suonare davvero (evita gli errori 150/153).
   const url = `${API}/search?part=snippet&type=video&videoEmbeddable=true&maxResults=${limit}`
     + `&q=${encodeURIComponent(q)}&key=${YOUTUBE_API_KEY}`;
 
   const res = await fetch(url, { cache: 'no-store' });
-  report('search', 1);   // search.list: 1 chiamata del tetto delle 100
+  report('search', 1);   // search.list: 100 unità, al massimo 100 ricerche al giorno
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(apiError(data, res.status));
 

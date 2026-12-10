@@ -1,7 +1,7 @@
 import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9';
 import { firebaseConfig } from './firebase-config.js?v=3';
-import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=6';
-import { QUOTA_LIMITS, todayQuota, quotaTotal, nextPacificReset, addSpend, putComandi, setQuotaSink } from './quota.js?v=3';
+import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=7';
+import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink } from './quota.js?v=4';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -17,8 +17,8 @@ const fmtDur = s => {
 
 /* ---------------- quota YouTube ---------------- */
 
-/* Ogni chiamata a YouTube costa quota: la ricerca una chiamata del tetto
-   delle 100, le altre chiamate unità del tetto delle 10.000. Il contatore
+/* Ogni chiamata a YouTube costa quota: la ricerca 100 unità (quindi al
+   massimo 100 ricerche), le altre chiamate 1 unità su 10.000. Il contatore
    finisce nel documento Firestore, quindi si somma a quello di PandaDrive.
    Il numero del lato `comandi` si conta qui, una volta per chiamata vera, e
    si scrive come valore assoluto: se la transazione riprova, non raddoppia. */
@@ -32,23 +32,24 @@ setQuotaSink((kind, n) => {
 
 function quotaState() {
   const q = quotaTotal(store.data.quota);
+  const rest = quotaLeft(store.data.quota);
   const reset = nextPacificReset();
-  const left = Math.max(0, reset - Date.now());
-  const h = Math.floor(left / 3600000);
-  const m = Math.round((left % 3600000) / 60000);
+  const ms = Math.max(0, reset - Date.now());
+  const h = Math.floor(ms / 3600000);
+  const m = Math.round((ms % 3600000) / 60000);
   return {
     q,
     clock: new Date(reset).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }),
     left: (h ? h + 'h ' : '') + m + 'm',
-    searchLeft: Math.max(0, QUOTA_LIMITS.search - q.search),
-    unitsLeft: Math.max(0, QUOTA_LIMITS.units - q.units)
+    searchLeft: rest.search,
+    unitsLeft: rest.units
   };
 }
 
 /* Riga breve: nelle schermate che possono chiamare YouTube. */
 function quotaLine() {
   const s = quotaState();
-  return `<span>Quota YouTube: ${s.q.search}/${QUOTA_LIMITS.search} ricerche · ${fmtNum(s.q.units)}/${fmtNum(QUOTA_LIMITS.units)} altre chiamate</span>`;
+  return `<span>Quota YouTube: ${s.q.search}/${QUOTA_LIMITS.search} ricerche · ${fmtNum(s.q.units)}/${fmtNum(QUOTA_LIMITS.units)} unità</span>`;
 }
 
 /* Riquadro completo: nella schermata di ricerca. */
@@ -64,13 +65,13 @@ function quotaCard() {
         <small>restano ${s.searchLeft} ricerche</small>
       </div>
       <div class="stat">
-        <span>Altre chiamate</span>
+        <span>Unità usate</span>
         <b>${fmtNum(s.q.units)} / ${fmtNum(QUOTA_LIMITS.units)}</b>
         <small>restano ${fmtNum(s.unitsLeft)} unità</small>
       </div>
     </div>
     <p class="muted">Contate insieme le chiamate di PandaComandi e di PandaDrive, senza contarle due volte. Si azzera alle ${s.clock} (tra ${s.left}), cioè a mezzanotte del Pacifico: è la regola di YouTube.</p>
-    <p class="muted tiny">search.list: 1 chiamata su 100 al giorno · videos.list e simili: 1 unità su 10.000 al giorno.</p>
+    <p class="muted tiny">search.list: 100 unità a chiamata, quindi al massimo 100 ricerche al giorno · videos.list e simili: 1 unità su 10.000.</p>
   </section>`;
 }
 
