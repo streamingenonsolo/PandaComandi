@@ -310,6 +310,7 @@ function playlistView() {
       <span>${tracks.length} ${tracks.length === 1 ? 'brano' : 'brani'}</span>
       ${dur ? `<span>·</span><span>${fmtDur(dur)}</span>` : ''}
     </div>
+    <div class="meta-row">${quotaLine()}</div>
 
     <button class="btn ghost block" data-act="go-search">${ic('search')} Cerca brani da aggiungere</button>
   </section>
@@ -371,6 +372,8 @@ function searchView() {
     </div>
     <p class="muted">${search.includeLong ? 'Mostro tutto: mix, compilation e podcast fino a 3 ore.' : 'Restano fuori mix e compilation oltre 15 minuti: i risultati sono i brani.'}</p>
   </section>
+
+  ${quotaCard()}
 
   <section class="card">
     <div class="card-head">
