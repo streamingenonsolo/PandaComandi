@@ -108,6 +108,10 @@ body.sheet-open{overflow:hidden}
 .tile:active{background:#1e1e26;border-color:#30303b;transform:scale(.995)}
 .tile .grow{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .tile b{font-weight:650;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* titolo più lungo della riga: scorre piano avanti e indietro */
+.tile b.mq{text-overflow:clip}
+.tile b.mq>.mq-t{display:inline-block;animation:mq var(--mq-dur,9s) ease-in-out infinite alternate;will-change:transform}
+@keyframes mq{0%,10%{transform:translateX(0)}90%,100%{transform:translateX(var(--mq-x,0px))}}
 .tile .chev{color:var(--dim);width:18px;height:18px}
 .thumb{width:44px;height:44px;border-radius:12px;object-fit:cover;background:#26262e;flex:none;border:1px solid #2b2b33}
 .thumb.round{border-radius:50%}
@@ -295,4 +299,5 @@ select{
 
 @media (prefers-reduced-motion:reduce){
   *{animation:none!important;transition:none!important}
+  .tile b.mq{text-overflow:ellipsis}
 }

@@ -647,6 +647,37 @@ function alertView(text) {
   return `<div class="alert">${esc(text)}</div>`;
 }
 
+/* Titoli più lunghi della riga: il testo scorre piano avanti e indietro, così
+   il nome del brano si legge per intero. Vale per ogni elenco: playlist,
+   ricerca, preferiti, cronologia e radio. */
+function fitTitles(root) {
+  if (!root) return;
+  root.querySelectorAll('.tile .grow b').forEach(b => {
+    let span = b.firstElementChild;
+    if (!span || !span.classList.contains('mq-t')) {
+      span = document.createElement('span');
+      span.className = 'mq-t';
+      span.textContent = b.textContent;
+      b.textContent = '';
+      b.appendChild(span);
+    }
+    b.classList.remove('mq');
+    b.style.removeProperty('--mq-x');
+    const over = span.scrollWidth - b.clientWidth;
+    if (over <= 4) return;
+    b.style.setProperty('--mq-x', (-over) + 'px');
+    // circa 28 px al secondo: la corsa dura quanto serve, tra 6 e 20 secondi
+    b.style.setProperty('--mq-dur', Math.max(6, Math.min(20, (b.clientWidth + over) / 28)).toFixed(1) + 's');
+    b.classList.add('mq');
+  });
+}
+
+let fitTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(fitTimer);
+  fitTimer = setTimeout(() => fitTitles(el('#view')), 200);
+});
+
 function render(force) {
   if (!force && isEditing()) { dirty = true; return; }
   dirty = false;
@@ -686,6 +717,7 @@ function render(force) {
   else if (tab === 'radio') html += radioView();
   else html += autoView();
   view.innerHTML = html;
+  fitTitles(view);
 }
 
 async function runSearch(query, force = false) {
