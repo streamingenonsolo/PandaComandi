@@ -570,6 +570,7 @@ function autoView() {
       <span>Cache ricerche: ${cacheInfo.count} ${cacheInfo.count === 1 ? 'ricerca' : 'ricerche'} · ${cacheInfo.kb} KB</span>
       <button class="btn ghost sm" data-act="clear-cache">Svuota</button>
     </div>
+    <div class="meta-row">${quotaLine()}</div>
     <button class="btn ghost block" data-act="signout">${store.mode === 'cloud' ? 'Esci' : 'Azzera dati demo'}</button>
   </section>`;
 }
