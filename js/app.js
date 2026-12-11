@@ -1,7 +1,7 @@
 import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9';
 import { firebaseConfig } from './firebase-config.js?v=3';
-import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=7';
-import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink } from './quota.js?v=4';
+import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=10';
+import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink, ytLog, ytLogText } from './quota.js?v=5';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -83,6 +83,7 @@ let dirty = false;
 let sheet = null;
 let search = { q: '', loading: false, results: [], error: '', fromCache: false, cachedAt: 0, includeLong: false };
 let favPane = 'favs';   // 'favs' | 'history'
+let logOpen = false;    // log delle chiamate YouTube aperto in Impostazioni
 let radioQuery = '';
 let radioFavOnly = false;
 
@@ -537,6 +538,7 @@ function autoView() {
   const w = s.weather || {};
   const rawCache = cacheStats();
   const cacheInfo = { count: rawCache.count, kb: Math.max(1, Math.round(rawCache.bytes / 1024)) };
+  const logInfo = ytLog();
   const vol = Number(s.volume);
   const hasWeather = !!(w.label && String(w.label).trim());
 
@@ -577,6 +579,12 @@ function autoView() {
       <span>Cache ricerche: ${cacheInfo.count} ${cacheInfo.count === 1 ? 'ricerca' : 'ricerche'} · ${cacheInfo.kb} KB</span>
       <button class="btn ghost sm" data-act="clear-cache">Svuota</button>
     </div>
+    <div class="meta-row">
+      <span>Chiamate di oggi: ${logInfo.search} search.list · ${logInfo.videos} videos.list</span>
+      <button class="btn ghost sm" data-act="toggle-yt-log">${logOpen ? 'Nascondi' : 'Log'}</button>
+    </div>
+    ${logOpen ? `<textarea readonly rows="6" style="width:100%;font-family:monospace;font-size:.75rem">${esc(ytLogText())}</textarea>
+    <p class="muted tiny">Seleziona il testo e confrontalo con la console Google.</p>` : ''}
     <div class="meta-row">${quotaLine()}</div>
     <button class="btn ghost block" data-act="signout">${store.mode === 'cloud' ? 'Esci' : 'Azzera dati demo'}</button>
   </section>`;
@@ -827,7 +835,7 @@ async function runSearch(query, force = false) {
     search.results = out.results;
     search.fromCache = !!out.fromCache;
     search.cachedAt = out.savedAt || 0;
-    if (!out.results.length) toast('Nessun risultato');
+    if (!out.results.length) toast(out.fromCache ? 'Nessun risultato (ricerca salvata: 0 quota)' : 'Nessun risultato');
     else if (out.fromCache) toast('Risultati dalla cache: nessuna quota usata');
     else if (force) toast(`${out.results.length} risultati aggiornati da YouTube`);
   } catch (err) {
@@ -1128,6 +1136,12 @@ document.addEventListener('click', async (e) => {
   if (act === 'clear-cache') {
     clearCache();
     toast('Cache ricerche svuotata');
+    render(true);
+    return;
+  }
+
+  if (act === 'toggle-yt-log') {
+    logOpen = !logOpen;
     render(true);
     return;
   }

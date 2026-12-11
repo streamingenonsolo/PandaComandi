@@ -1,5 +1,5 @@
 import { YOUTUBE_API_KEY } from './youtube-config.js';
-import { report } from './quota.js?v=4';
+import { report } from './quota.js?v=5';
 
 const API = 'https://www.googleapis.com/youtube/v3';
 const SEARCH_LIMIT = 30; // risultati chiesti a YouTube (prima del filtro)
@@ -80,14 +80,17 @@ function pickSongs(results, query, { includeLong = false } = {}) {
    CACHE DELLE RICERCHE
    Ogni search.list costa 100 delle 10.000 unità giornaliere: ripetere la
    stessa ricerca è il modo più stupido di bruciare quota. Qui i risultati
-   restano 24 ore in localStorage, quindi la seconda volta la ricerca è
+   restano 48 ore in localStorage, quindi la seconda volta la ricerca è
    gratuita. Il pulsante ↻ in "Risultati" forza l'aggiornamento.
    Due richieste identiche partite insieme aspettano la stessa risposta
    (PENDING), così un doppio tocco non costa due ricerche.
    ------------------------------------------------------------------ */
 const CACHE_KEY = 'pandacomandi-yt-search-v1';
-const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 ore
-const CACHE_MAX = 40;                  // quante ricerche conservare
+/* 48 ore e 60 voci: gli stessi numeri della cache di PandaDrive, così la
+   stessa ricerca non costa 100 unità in una app e zero nell'altra. */
+const CACHE_TTL = 48 * 60 * 60 * 1000; // 48 ore
+const EMPTY_TTL = 2 * 60 * 60 * 1000;  // ricerca senza risultati: 2 ore, così non costa 100 unità ogni volta
+const CACHE_MAX = 60;                  // quante ricerche conservare
 const MEMORY = new Map();              // copia di sessione, evita di rileggere localStorage
 const PENDING = new Map();             // ricerche in corso, per non ripeterle
 
@@ -127,15 +130,21 @@ function cleanResults(list) {
     }));
 }
 
+/* Una ricerca a vuoto vale meno a lungo di una con risultati: un vuoto
+   momentaneo di YouTube non deve bloccare la ricerca per 48 ore. */
+function ttlOf(entry) {
+  return entry && Array.isArray(entry.results) && entry.results.length ? CACHE_TTL : EMPTY_TTL;
+}
+
 function getCached(key) {
   const hit = MEMORY.get(key);
-  if (hit && Date.now() - hit.savedAt < CACHE_TTL) return hit;
+  if (hit && Date.now() - hit.savedAt < ttlOf(hit)) return hit;
 
   const entry = readStore()[key];
   if (!entry || !Array.isArray(entry.results)) return null;
 
   const savedAt = Number(entry.savedAt) || 0;
-  if (!savedAt || Date.now() - savedAt >= CACHE_TTL) return null;
+  if (!savedAt || Date.now() - savedAt >= ttlOf(entry)) return null;
 
   const value = { savedAt, results: cleanResults(entry.results), key };
   MEMORY.set(key, value);
@@ -206,7 +215,7 @@ export function parseISODuration(iso) {
 }
 
 /**
- * Cerca su YouTube usando prima la cache (24h).
+ * Cerca su YouTube usando prima la cache (48h).
  * @returns {Promise<{results: Array, fromCache: boolean, savedAt: number}>}
  */
 export async function searchSongs(query, { limit = SEARCH_LIMIT, force = false, includeLong = false } = {}) {
@@ -265,7 +274,8 @@ async function searchRemote(q, { limit, includeLong, key }) {
   await fillDurations(items);
 
   const results = pickSongs(cleanResults(items), q, { includeLong });
-  if (results.length) setCached(key, results);
+  // Si salva anche la lista vuota: la ricerca ripetuta non costa 100 unità.
+  setCached(key, results);
   return { results, fromCache: false, savedAt: Date.now() };
 }
 
@@ -279,7 +289,7 @@ export async function fillTitles(ids) {
   if (!list.length || !YOUTUBE_API_KEY) return out;
 
   const res = await fetch(`${API}/videos?part=snippet&id=${list.join(',')}&key=${YOUTUBE_API_KEY}`, { cache: 'no-store' });
-  report('units', 1);   // videos.list: 1 unità del tetto delle 10.000
+  report('videos', 1);   // videos.list: 1 unità del tetto delle 10.000
   if (!res.ok) return out;
   const data = await res.json().catch(() => ({}));
   for (const it of data.items || []) {
@@ -301,7 +311,7 @@ async function fillDurations(items) {
   try {
     const ids = items.map(t => t.id).join(',');
     const res = await fetch(`${API}/videos?part=contentDetails&id=${ids}&key=${YOUTUBE_API_KEY}`, { cache: 'no-store' });
-    report('units', 1);   // videos.list: 1 unità del tetto delle 10.000
+    report('videos', 1);   // videos.list: 1 unità del tetto delle 10.000
     if (!res.ok) return;
     const data = await res.json().catch(() => ({}));
     const byId = {};

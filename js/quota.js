@@ -101,6 +101,72 @@ export function putComandi(raw, own) {
   return q;
 }
 
+/* ------------------------------------------------------------------
+   LOG GIORNALIERO DELLE CHIAMATE
+   Serve a confrontare il contatore con il consumo vero della console
+   Google. Per ogni giorno del Pacifico (lo stesso giorno della quota)
+   si salvano quante search.list, quante videos.list e quante altre
+   chiamate sono state fatte. Restano gli ultimi 30 giorni.
+   ------------------------------------------------------------------ */
+const LOG_KEY = 'pandacomandi-yt-log-v1';
+const LOG_DAYS = 30;
+
+function readLog() {
+  try {
+    const raw = localStorage.getItem(LOG_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+const logNumber = value => Math.max(0, Math.round(Number(value) || 0));
+
+/* Una chiamata appena fatta finisce nel registro del giorno.
+   'search' = search.list, 'videos' = videos.list, altro = resto. */
+export function logCall(kind, n = 1) {
+  const add = Math.max(1, Math.round(Number(n) || 1));
+  const day = pacificDay();
+  const log = readLog();
+  const row = log[day] && typeof log[day] === 'object' ? log[day] : {};
+  const counts = {
+    search: logNumber(row.search),
+    videos: logNumber(row.videos),
+    other: logNumber(row.other)
+  };
+  if (kind === 'search') counts.search += add;
+  else if (kind === 'videos') counts.videos += add;
+  else counts.other += add;
+  log[day] = counts;
+  const days = Object.keys(log).sort().reverse();
+  for (let i = LOG_DAYS; i < days.length; i++) delete log[days[i]];
+  try { localStorage.setItem(LOG_KEY, JSON.stringify(log)); } catch (e) {}
+  return counts;
+}
+
+/* Riga di un giorno: conteggi e unità stimate (search.list = 100 unità). */
+export function ytLog(day) {
+  const key = String(day || pacificDay());
+  const log = readLog();
+  const row = log[key] && typeof log[key] === 'object' ? log[key] : {};
+  const search = logNumber(row.search);
+  const videos = logNumber(row.videos);
+  const other = logNumber(row.other);
+  return { day: key, search, videos, other, units: search * SEARCH_COST + videos + other };
+}
+
+/* Testo da copiare: una riga per giorno, da mettere accanto alla console. */
+export function ytLogText() {
+  const log = readLog();
+  const rows = Object.keys(log).sort().map(day => {
+    const r = ytLog(day);
+    return [r.day, r.search, r.videos, r.other, r.units].join('\t');
+  });
+  const head = ['Giorno (Pacifico)', 'search.list', 'videos.list', 'altre', 'unità stimate'].join('\t');
+  return [head].concat(rows).join('\n');
+}
+
 /* Chi ascolta le spese: app.js lo collega al documento Firestore. */
 let sink = null;
 export function setQuotaSink(fn) {
@@ -108,6 +174,7 @@ export function setQuotaSink(fn) {
 }
 
 export function report(kind, n = 1) {
+  logCall(kind, n);
   try {
     if (sink) sink(kind, n);
   } catch (e) {
