@@ -70,6 +70,13 @@
 <div class="sheet" id="sheet" aria-hidden="true"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+</script>
 <script type="module" src="js/app.js?v=22"></script>
 </body>
 </html>
