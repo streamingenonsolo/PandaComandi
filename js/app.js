@@ -131,7 +131,7 @@ function radioList() {
 const radioArt = r => {
   // Il logo va bene anche con percorso relativo: assets/radio-logos/aci.png.
   const logo = String(r.logo || '').trim();
-  if (logo && !/^(javascript|vbscript|blob):/i.test(logo)) return `<img class="thumb round" src="${esc(logo)}" alt="" loading="lazy" width="42" height="42" onerror="this.remove()">`;
+  if (logo && !/^(javascript|vbscript|blob):/i.test(logo)) return `<img class="thumb round logo" src="${esc(logo)}" alt="" loading="lazy" width="42" height="42" onerror="this.remove()">`;
   return `<span class="badge-icon">${ic('radio')}</span>`;
 };
 
