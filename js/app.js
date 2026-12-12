@@ -4,6 +4,7 @@ import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtu
 import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink, ytLog, ytLogText } from './quota.js?v=5';
 import { player } from './player.js?v=17';
 import { radio as radioPlayer } from './radio.js?v=6';
+import { veglia } from './veglia.js?v=3';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -544,10 +545,24 @@ function autoView() {
   const logInfo = ytLog();
   const vol = Number(s.volume);
   const hasWeather = !!(w.label && String(w.label).trim());
+  const notaVeglia = !veglia.attivo
+    ? 'Lo schermo si spegne da solo.'
+    : !veglia.supportato
+      ? 'Questo browser non permette lo schermo sempre acceso.'
+      : veglia.avviso
+        ? "Il browser non ha dato il permesso. Tocca l'interruttore per riprovare."
+        : 'Lo schermo non si spegne mentre l\'app è aperta.';
 
   return `
   <section class="card">
-    <div class="card-head"><h2>Opzioni</h2><span class="chip">solo audio</span></div>
+    <div class="card-head"><h2>Opzioni</h2></div>
+    <div class="opt">
+      <div class="grow">
+        <b>Schermo sempre acceso</b>
+        <span class="meta">${notaVeglia}</span>
+      </div>
+      <button class="switch ${veglia.attivo ? 'on' : ''}" type="button" role="switch" aria-checked="${veglia.attivo ? 'true' : 'false'}" aria-label="Schermo sempre acceso" data-act="toggle-veglia"><i></i></button>
+    </div>
   </section>
 
   <section class="card">
@@ -1232,6 +1247,15 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  if (act === 'toggle-veglia') {
+    await veglia.toggle();
+    render(true);
+    if (!veglia.attivo) toast('Schermo normale');
+    else if (veglia.errore) toast('Il browser ha rifiutato lo schermo acceso');
+    else toast('Schermo sempre acceso');
+    return;
+  }
+
 });
 
 document.addEventListener('submit', async (e) => {
@@ -1400,6 +1424,7 @@ if (titoloPlayer) {
 document.addEventListener('pandaavviso', e => toast(String(e.detail || '')));
 player.init();
 radioPlayer.init();
+veglia.init();
 
 store.onChange(() => { render(); repairTitles(); });
 render(true);

@@ -96,6 +96,21 @@ body.sheet-open{overflow:hidden}
 .stat>b{font-size:18px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stat>small{font-size:11.5px;color:var(--dim);line-height:1.35}
 
+/* ---------- interruttore (opzioni) ---------- */
+.opt{display:flex;align-items:center;gap:12px;background:#131318;border:1px solid var(--line);border-radius:15px;padding:12px 13px}
+.opt .grow{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.opt b{font-size:15px;font-weight:650}
+.opt .meta{white-space:normal;line-height:1.35}
+.switch{
+  width:52px;height:31px;flex:none;padding:3px;cursor:pointer;
+  display:flex;align-items:center;
+  border-radius:999px;border:1px solid var(--line-2);background:#22222b;
+  transition:background .16s,border-color .16s;
+}
+.switch>i{display:block;width:23px;height:23px;border-radius:50%;background:#8b8794;transition:transform .16s,background .16s}
+.switch.on{background:linear-gradient(180deg,var(--accent-2),var(--accent));border-color:rgba(255,180,84,.5)}
+.switch.on>i{transform:translateX(23px);background:#2a1c08}
+
 /* ---------- lists ---------- */
 .list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
 .tile{
