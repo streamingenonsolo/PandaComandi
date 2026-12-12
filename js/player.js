@@ -20,6 +20,7 @@ let at = 0;              // indice del brano in ascolto
 let sorgente = '';       // elenco di partenza (per la scritta in alto)
 let stato = -1;          // -1 fermo, 1 suona, 2 pausa, 3 in caricamento
 let salti = 0;           // brani saltati di fila per errore
+let errore = false;      // l'ultimo brano non si è potuto caricare
 let video = false;       // il video si vede nella barra
 let timer = 0;
 
@@ -177,6 +178,7 @@ function onStateChange(e) {
 
 function onError() {
   // 100 video sparito, 101/150 incorporamento non permesso
+  errore = true;
   if (salti < 3 && at + 1 < coda.length) {
     salti++;
     avviso('Brano non disponibile: passo al successivo');
@@ -194,6 +196,7 @@ function onError() {
 function avvia(id) {
   const palco = $('#plStage');
   if (!palco) return;
+  errore = false;
   palco.hidden = false;
   posiziona();
 
@@ -220,9 +223,11 @@ function avvia(id) {
     try { yt.loadVideoById(id); } catch (e) { avviso('Riproduzione non riuscita'); }
   }).catch(() => avviso('YouTube non raggiungibile'));
 
-  // Se il browser blocca la partenza, il tocco sul video la sblocca.
+  // Se il browser blocca la partenza, un tocco sulla copertina o sul video la sblocca.
+  // Con un errore di YouTube l'avviso non serve: resta il messaggio dell'errore.
   setTimeout(() => {
-    if (coda.length && stato === -1) avviso('Tocca il video per far partire');
+    if (!coda.length || stato !== -1 || errore) return;
+    avviso(video ? 'Tocca il video per far partire' : 'Tocca la copertina per far partire');
   }, 2600);
 }
 

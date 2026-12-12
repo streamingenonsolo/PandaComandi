@@ -2,7 +2,7 @@ import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9';
 import { firebaseConfig } from './firebase-config.js?v=3';
 import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=10';
 import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink, ytLog, ytLogText } from './quota.js?v=5';
-import { player } from './player.js?v=4';
+import { player } from './player.js?v=6';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
