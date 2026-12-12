@@ -23,6 +23,7 @@ let ultimoTempo = 0;      // quando è arrivato l'ultimo tempo dal player
 let ultimaFine = 0;       // evita due «fine brano» di fila
 let timer = 0;
 let ritentativi = [];     // tentativi di avvio ancora in attesa
+let audioPronto = false;  // l'audio è già stato acceso per questo brano
 
 const $ = sel => document.querySelector(sel);
 const brano = () => coda[at] || null;
@@ -156,6 +157,12 @@ function ascolta() {
   } catch (e) {}
 }
 
+/* Il player a volte parte muto: l'audio si accende più volte, senza fretta. */
+function audioAcceso() {
+  cmd('unMute');
+  cmd('setVolume', [100]);
+}
+
 /* I tentativi di avvio non devono ripartire dopo una pausa voluta. */
 function fermaRitentativi() {
   ritentativi.forEach(id => clearTimeout(id));
@@ -188,6 +195,7 @@ function avvia(id) {
   durata = Number(brano()?.dur) || 0;
   ultimoTempo = 0;
   salti = 0;
+  audioPronto = false;
   stato = 3;
 
   const f = document.createElement('iframe');
@@ -220,20 +228,22 @@ function avvia(id) {
     ritentativi.push(setTimeout(() => {
       if (mio !== giro) return;
       ascolta();
-      cmd('unMute');
-      cmd('setVolume', [100]);
+      audioAcceso();
       cmd('playVideo');
     }, 220));
-    ritentativi.push(setTimeout(() => { if (mio === giro) ascolta(); }, 900));
+    ritentativi.push(setTimeout(() => {
+      if (mio !== giro) return;
+      ascolta();
+      audioAcceso();
+    }, 900));
   };
 
-  // Se resta fermo, riprova senza toccare niente.
-  [900, 1800, 3200].forEach(ms => ritentativi.push(setTimeout(() => {
+  // Audio acceso e, se serve, avvio: anche quando il brano sta già suonando.
+  [1200, 2400, 4000].forEach(ms => ritentativi.push(setTimeout(() => {
     if (mio !== giro) return;
-    if (stato === 1 || stato === 3) return;
     ascolta();
-    cmd('unMute');
-    cmd('playVideo');
+    audioAcceso();
+    if (stato !== 1 && stato !== 3) cmd('playVideo');
   }, ms)));
 
   battito(true);
@@ -264,8 +274,7 @@ window.addEventListener('message', e => {
 
   if (d.event === 'onReady' || d.event === 'initialDelivery') {
     ascolta();
-    cmd('unMute');
-    cmd('setVolume', [100]);
+    audioAcceso();
   }
 
   if (d.event === 'infoDelivery' && d.info) {
@@ -281,7 +290,14 @@ window.addEventListener('message', e => {
       segnaTasto();
       annuncia();
     }
-    if (stato === 1) salti = 0;
+    if (stato === 1) {
+      salti = 0;
+      if (!audioPronto) {
+        audioPronto = true;
+        audioAcceso();
+        ritentativi.push(setTimeout(() => { if (tela) audioAcceso(); }, 700));
+      }
+    }
     if (stato === 0) prossimo(true);
     aggiornaBarra();
   }
