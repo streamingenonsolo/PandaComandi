@@ -2,7 +2,7 @@ import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9';
 import { firebaseConfig } from './firebase-config.js?v=3';
 import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=10';
 import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink, ytLog, ytLogText } from './quota.js?v=5';
-import { player } from './player.js?v=3';
+import { player } from './player.js?v=4';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -883,6 +883,16 @@ function vuoleVideo() {
   try { return localStorage.getItem(VIDEO_KEY) === '1'; } catch (e) { return false; }
 }
 
+/* Accende o spegne il video: lo usano il pulsante nella barra e la scelta
+   nelle Opzioni, così restano sempre d'accordo. */
+function commutaVideo() {
+  const acceso = !player.videoOn();
+  try { localStorage.setItem(VIDEO_KEY, acceso ? '1' : '0'); } catch (e) {}
+  player.setVideo(acceso);
+  render(true);
+  toast(acceso ? 'Video acceso' : 'Solo audio: copertina nella barra');
+}
+
 /* Il doppio tocco su una riga manda al player l'elenco intero da cui è partita,
    così «avanti» continua nella stessa coda: playlist, ricerca, preferiti o
    cronologia. Un tocco solo mostra come si fa. */
@@ -1226,11 +1236,7 @@ document.addEventListener('click', async (e) => {
   }
 
   if (act === 'toggle-video') {
-    const acceso = !player.videoOn();
-    try { localStorage.setItem(VIDEO_KEY, acceso ? '1' : '0'); } catch (e) {}
-    player.setVideo(acceso);
-    render(true);
-    toast(acceso ? 'Video acceso' : 'Solo audio: copertina nella barra');
+    commutaVideo();
     return;
   }
 });
@@ -1359,6 +1365,7 @@ document.addEventListener('focusout', (e) => {
 });
 
 document.addEventListener('pandaplayer', () => segnaAscolto());
+document.addEventListener('pandavideo-toggle', () => commutaVideo());
 document.addEventListener('pandaavviso', e => toast(String(e.detail || '')));
 player.init();
 player.setVideo(vuoleVideo());

@@ -285,6 +285,13 @@ function setVideo(acceso) {
   video = !!acceso;
   const riquadro = $('#player');
   if (riquadro) riquadro.classList.toggle('senza-video', !video);
+  const b = $('#plVideo');
+  if (b) {
+    b.innerHTML = `<svg class="i" aria-hidden="true"><use href="#i-${video ? 'video' : 'video-off'}"/></svg>`;
+    b.classList.toggle('on', video);
+    b.setAttribute('aria-label', video ? 'Nascondi il video' : 'Mostra il video');
+    b.setAttribute('aria-pressed', video ? 'true' : 'false');
+  }
   posiziona();
   setTimeout(posiziona, 260);
 }
@@ -305,6 +312,10 @@ function init() {
   if (bNext) bNext.addEventListener('click', () => prossimo(false));
   const bClose = $('#plClose');
   if (bClose) bClose.addEventListener('click', stop);
+  const bVideo = $('#plVideo');
+  if (bVideo) bVideo.addEventListener('click', () => {
+    document.dispatchEvent(new CustomEvent('pandavideo-toggle'));
+  });
   window.addEventListener('resize', () => { posiziona(); });
   window.addEventListener('orientationchange', () => setTimeout(posiziona, 300));
   setVideo(video);
