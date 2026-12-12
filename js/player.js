@@ -3,6 +3,9 @@
    Si apre con il doppio tocco su un brano di un elenco e suona tutta la lista
    da cui è partito.
 
+   A ogni brano il player viene buttato e rifatto: uno stato vecchio (errore,
+   blocco, annuncio rimasto appeso) non passa al brano dopo. Come in PandaDrive.
+
    Due modi:
    - «Mostra video» acceso: il video 16:9 si vede nella barra.
    - «Mostra video» spento: nella barra c'è la copertina. Il player YouTube resta
@@ -23,6 +26,7 @@ let salti = 0;           // brani saltati di fila per errore
 let errore = false;      // l'ultimo brano non si è potuto caricare
 let video = false;       // il video si vede nella barra
 let timer = 0;
+let giro = 0;            // numero del brano caricato: scarta le risposte vecchie
 
 const $ = sel => document.querySelector(sel);
 const brano = () => coda[at] || null;
@@ -168,6 +172,7 @@ function onReady() {
 }
 
 function onStateChange(e) {
+  if (e && e.target && e.target !== yt) return;   // player già buttato
   stato = e.data;
   if (stato === 1) salti = 0;
   segnaTasto();
@@ -176,7 +181,8 @@ function onStateChange(e) {
   if (stato === 0) prossimo(true);   // brano finito: si passa avanti
 }
 
-function onError() {
+function onError(e) {
+  if (e && e.target && e.target !== yt) return;   // player già buttato
   // 100 video sparito, 101/150 incorporamento non permesso
   errore = true;
   if (salti < 3 && at + 1 < coda.length) {
@@ -193,14 +199,30 @@ function onError() {
   segnaTasto();
 }
 
+/* Butta il player e il suo riquadro: il brano dopo parte da zero. */
+function distruggi() {
+  if (yt) {
+    try { yt.destroy(); } catch (e) {}
+  }
+  yt = null;
+  pronto = false;
+  stato = -1;
+  const palco = $('#plStage');
+  if (palco) palco.innerHTML = '';
+}
+
 function avvia(id) {
   const palco = $('#plStage');
   if (!palco) return;
   errore = false;
+  giro++;
+  const mio = giro;
+  distruggi();
   palco.hidden = false;
   posiziona();
 
   caricaApi().then(YT => {
+    if (mio !== giro) return;   // nel frattempo è partito un altro brano
     if (!yt) {
       const punto = document.createElement('div');
       punto.id = 'plFrame';
@@ -275,7 +297,8 @@ function toggle() {
 }
 
 function stop() {
-  try { if (yt && pronto) yt.stopVideo(); } catch (e) {}
+  giro++;
+  distruggi();
   stato = -1;
   coda = [];
   at = 0;
