@@ -20,6 +20,7 @@
 .player[hidden]{display:none}
 @keyframes plUp{from{transform:translateY(14px);opacity:.4}to{transform:none;opacity:1}}
 
+/* Riquadro del video dentro la barra (o copertina, se il video è spento). */
 .pl-video{
   position:relative;flex:none;
   width:200px;max-width:58vw;aspect-ratio:16/9;
@@ -27,9 +28,30 @@
   border-radius:12px;overflow:hidden;
   background:#0e0e13;border:1px solid #2e2e3a;
 }
-.pl-frame{position:absolute;inset:0}
-.pl-frame iframe{width:100%!important;height:100%!important;border:0;display:block;pointer-events:none}
+.player:not(.senza-video) .pl-video{background:transparent;border-color:transparent}
+.pl-art{display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.92}
+.player.senza-video .pl-art{display:block}
+.pl-glyph{
+  display:none;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:34px;height:34px;border-radius:50%;
+  background:rgba(10,10,14,.62);color:#fff;
+  place-items:center;pointer-events:none;
+}
+.player.senza-video .pl-glyph{display:grid}
+.pl-glyph .i{width:15px;height:15px;fill:currentColor;stroke:none}
 .pl-cover{position:absolute;inset:0;padding:0;border:0;background:transparent;cursor:pointer}
+
+/* Il player YouTube vive qui: sempre sopra ogni altra cosa della pagina. */
+.pl-stage{
+  position:fixed;left:0;top:0;width:48px;height:27px;
+  z-index:2147483000;
+  opacity:.01;pointer-events:none;
+  overflow:hidden;background:#000;
+  transition:opacity .18s;
+}
+.pl-stage[hidden]{display:none}
+.pl-stage.video{opacity:1;border-radius:12px;box-shadow:0 0 0 1px #2e2e3a}
+.pl-stage iframe{width:100%!important;height:100%!important;border:0;display:block;pointer-events:none}
 
 .pl-side{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:1px 2px 0}
 .pl-top{display:flex;align-items:center;gap:4px}
@@ -64,6 +86,27 @@
 .pl-btn .i{width:17px;height:17px;fill:currentColor;stroke:none}
 .pl-btn.main{width:40px;height:40px;background:linear-gradient(180deg,var(--accent-2),var(--accent));color:var(--ink);border-color:#e9a23c}
 .pl-btn:disabled{opacity:.38}
+
+/* Impostazione «Mostra video» nella scheda Opzioni. */
+.riga-toggle{
+  display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+  background:#131318;border:1px solid var(--line);border-radius:15px;
+  padding:12px 13px;color:var(--txt);font:inherit;cursor:pointer;
+}
+.riga-toggle .testo{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.riga-toggle b{font-size:14.5px;font-weight:650}
+.riga-toggle small{font-size:11.5px;color:var(--dim);line-height:1.35}
+.inter{
+  width:46px;height:27px;flex:none;position:relative;
+  border-radius:999px;background:#2b2b36;border:1px solid var(--line-2);
+  transition:background .16s,border-color .16s;
+}
+.inter i{
+  position:absolute;left:3px;top:3px;width:19px;height:19px;border-radius:50%;
+  background:#8d8894;transition:transform .16s,background .16s;
+}
+.inter.on{background:rgba(255,180,84,.26);border-color:#e9a23c}
+.inter.on i{transform:translateX(19px);background:var(--accent)}
 
 /* La lista scorre dietro al riquadro: spazio in fondo per leggere l'ultima riga. */
 body.has-player .app{padding-bottom:calc(var(--nav-h) + 36px + var(--player-h) + 8px + env(safe-area-inset-bottom))}

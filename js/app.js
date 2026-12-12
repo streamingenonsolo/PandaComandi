@@ -2,7 +2,7 @@ import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9';
 import { firebaseConfig } from './firebase-config.js?v=3';
 import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=10';
 import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink, ytLog, ytLogText } from './quota.js?v=5';
-import { player } from './player.js?v=2';
+import { player } from './player.js?v=3';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -543,7 +543,20 @@ function autoView() {
   const vol = Number(s.volume);
   const hasWeather = !!(w.label && String(w.label).trim());
 
+  const videoOn = player.videoOn();
+
   return `
+  <section class="card">
+    <div class="card-head"><h2>Opzioni</h2><span class="chip">${videoOn ? 'video' : 'solo audio'}</span></div>
+    <button class="riga-toggle" data-act="toggle-video" role="switch" aria-checked="${videoOn ? 'true' : 'false'}">
+      <span class="testo">
+        <b>Mostra video</b>
+        <small>${videoOn ? 'La barra mostra il video 200×113.' : 'La barra mostra la copertina.'}</small>
+      </span>
+      <span class="inter ${videoOn ? 'on' : ''}" aria-hidden="true"><i></i></span>
+    </button>
+  </section>
+
   <section class="card">
     <div class="card-head"><h2>In auto</h2><span class="chip">${store.mode === 'cloud' ? 'cloud' : 'demo'}</span></div>
     <div class="stat-grid">
@@ -862,6 +875,13 @@ function toast(msg) {
 }
 
 /* ---------------- ascolto dei brani ---------------- */
+
+/* «Mostra video» vale per questo dispositivo: la scelta resta nel browser,
+   non finisce nel documento condiviso con PandaDrive. Spenta di default. */
+const VIDEO_KEY = 'pandacomandi-mostra-video';
+function vuoleVideo() {
+  try { return localStorage.getItem(VIDEO_KEY) === '1'; } catch (e) { return false; }
+}
 
 /* Il doppio tocco su una riga manda al player l'elenco intero da cui è partita,
    così «avanti» continua nella stessa coda: playlist, ricerca, preferiti o
@@ -1204,6 +1224,15 @@ document.addEventListener('click', async (e) => {
     render(true);
     return;
   }
+
+  if (act === 'toggle-video') {
+    const acceso = !player.videoOn();
+    try { localStorage.setItem(VIDEO_KEY, acceso ? '1' : '0'); } catch (e) {}
+    player.setVideo(acceso);
+    render(true);
+    toast(acceso ? 'Video acceso' : 'Solo audio: copertina nella barra');
+    return;
+  }
 });
 
 document.addEventListener('submit', async (e) => {
@@ -1332,6 +1361,7 @@ document.addEventListener('focusout', (e) => {
 document.addEventListener('pandaplayer', () => segnaAscolto());
 document.addEventListener('pandaavviso', e => toast(String(e.detail || '')));
 player.init();
+player.setVideo(vuoleVideo());
 
 store.onChange(() => { render(); repairTitles(); });
 render(true);

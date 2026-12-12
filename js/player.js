@@ -1,9 +1,16 @@
 /* Player compatto di PandaComandi (variante A): riquadro da 128 px in basso.
    Usa il player ufficiale di YouTube (IFrame API): nessuna chiave, nessuna quota.
    Si apre con il doppio tocco su un brano di un elenco e suona tutta la lista
-   da cui è partito. */
+   da cui è partito.
+
+   Due modi:
+   - «Mostra video» acceso: il video 16:9 si vede nella barra.
+   - «Mostra video» spento: nella barra c'è la copertina. Il player YouTube resta
+     in un riquadro di 48×27 pixel, trasparente e sempre sopra ogni altra cosa,
+     così niente lo copre. */
 
 const API_URL = 'https://www.youtube.com/iframe_api';
+const PICCOLA = [48, 27];   // riquadro del player quando il video non si vede
 
 let apiInCorso = null;
 let yt = null;           // player YouTube
@@ -13,6 +20,7 @@ let at = 0;              // indice del brano in ascolto
 let sorgente = '';       // elenco di partenza (per la scritta in alto)
 let stato = -1;          // -1 fermo, 1 suona, 2 pausa, 3 in caricamento
 let salti = 0;           // brani saltati di fila per errore
+let video = false;       // il video si vede nella barra
 let timer = 0;
 
 const $ = sel => document.querySelector(sel);
@@ -28,6 +36,32 @@ function annuncia() {
   }));
 }
 
+/* ---------- posizione del player ---------- */
+
+/* Con il video acceso il player sta esattamente sopra al riquadro della barra.
+   Spento, diventa 48×27 nell'angolo, trasparente e sopra a tutto. */
+function posiziona() {
+  const palco = $('#plStage');
+  const buco = $('.pl-video');
+  if (!palco) return;
+
+  if (!video || !buco) {
+    palco.classList.remove('video');
+    palco.style.left = '0px';
+    palco.style.top = '0px';
+    palco.style.width = PICCOLA[0] + 'px';
+    palco.style.height = PICCOLA[1] + 'px';
+    return;
+  }
+
+  const r = buco.getBoundingClientRect();
+  palco.classList.add('video');
+  palco.style.left = Math.round(r.left) + 'px';
+  palco.style.top = Math.round(r.top) + 'px';
+  palco.style.width = Math.round(r.width) + 'px';
+  palco.style.height = Math.round(r.height) + 'px';
+}
+
 /* ---------- schermo ---------- */
 
 function scrivi() {
@@ -35,25 +69,30 @@ function scrivi() {
   const now = $('#plNow');
   const titolo = $('#plTitle');
   const artista = $('#plArtist');
+  const copertina = $('#plArt');
   if (now) now.textContent = sorgente ? 'Da ' + sorgente : 'In riproduzione';
   if (titolo) titolo.textContent = t ? (t.title || t.id) : '';
   if (artista) {
     const posizione = coda.length > 1 ? `${at + 1} di ${coda.length}` : '';
     artista.textContent = [t && t.artist, posizione].filter(Boolean).join(' · ');
   }
+  if (copertina) copertina.src = t ? (t.thumb || `https://i.ytimg.com/vi/${t.id}/mqdefault.jpg`) : '';
   aggiornaBarra();
   segnaTasto();
 }
 
 function segnaTasto() {
+  const suona = stato === 1 || stato === 3;
+  const icona = suona ? 'pause' : 'play';
   const b = $('#plPlay');
   const n = $('#plNext');
+  const g = $('#plGlyph');
   if (b) {
-    const suona = stato === 1 || stato === 3;
-    b.innerHTML = `<svg class="i" aria-hidden="true"><use href="#i-${suona ? 'pause' : 'play'}"/></svg>`;
+    b.innerHTML = `<svg class="i" aria-hidden="true"><use href="#i-${icona}"/></svg>`;
     b.setAttribute('aria-label', suona ? 'Pausa' : 'Riproduci');
     b.disabled = !coda.length;
   }
+  if (g) g.innerHTML = `<svg class="i" aria-hidden="true"><use href="#i-${icona}"/></svg>`;
   if (n) n.disabled = at >= coda.length - 1;
 }
 
@@ -79,13 +118,18 @@ function battito(acceso) {
 
 function mostra(visibile) {
   const riquadro = $('#player');
+  const palco = $('#plStage');
   if (!riquadro) return;
   riquadro.hidden = !visibile;
+  if (palco) palco.hidden = !visibile;
   document.body.classList.toggle('has-player', !!visibile);
   if (!visibile) {
     battito(false);
     const f = $('#plFill');
     if (f) f.style.width = '0%';
+  } else {
+    posiziona();
+    setTimeout(posiziona, 260);   // la barra entra con una piccola animazione
   }
 }
 
@@ -148,15 +192,17 @@ function onError() {
 }
 
 function avvia(id) {
-  const host = $('#plFrameHost');
-  if (!host) return;
+  const palco = $('#plStage');
+  if (!palco) return;
+  palco.hidden = false;
+  posiziona();
 
   caricaApi().then(YT => {
     if (!yt) {
       const punto = document.createElement('div');
       punto.id = 'plFrame';
-      host.innerHTML = '';
-      host.appendChild(punto);
+      palco.innerHTML = '';
+      palco.appendChild(punto);
       yt = new YT.Player('plFrame', {
         width: '100%',
         height: '100%',
@@ -234,6 +280,19 @@ function stop() {
   annuncia();
 }
 
+/* Il video si vede o no nella barra. */
+function setVideo(acceso) {
+  video = !!acceso;
+  const riquadro = $('#player');
+  if (riquadro) riquadro.classList.toggle('senza-video', !video);
+  posiziona();
+  setTimeout(posiziona, 260);
+}
+
+function videoAcceso() {
+  return video;
+}
+
 let avviato = false;
 function init() {
   if (avviato) return;
@@ -246,6 +305,9 @@ function init() {
   if (bNext) bNext.addEventListener('click', () => prossimo(false));
   const bClose = $('#plClose');
   if (bClose) bClose.addEventListener('click', stop);
+  window.addEventListener('resize', () => { posiziona(); });
+  window.addEventListener('orientationchange', () => setTimeout(posiziona, 300));
+  setVideo(video);
   segnaTasto();
 }
 
@@ -255,5 +317,7 @@ export const player = {
   stop,
   toggle,
   next: () => prossimo(false),
+  setVideo,
+  videoOn: videoAcceso,
   current: () => (brano() ? String(brano().id) : '')
 };
