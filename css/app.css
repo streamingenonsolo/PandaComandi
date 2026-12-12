@@ -75,6 +75,8 @@ body.sheet-open{overflow:hidden}
 }
 .card h2{margin:0;font-size:16.5px;font-weight:700;letter-spacing:.1px}
 .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+/* Tasti a destra dell'intestazione: non si allargano come quelli di .row. */
+.card-head .head-btns{display:flex;align-items:center;gap:8px;flex:none}
 .chip{
   font-size:12px;font-weight:700;color:var(--accent);
   background:rgba(255,180,84,.12);border:1px solid rgba(255,180,84,.24);
@@ -113,6 +115,11 @@ body.sheet-open{overflow:hidden}
 
 /* ---------- lists ---------- */
 .list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
+/* Riga con più tasti (i brani di una playlist): spazi più stretti, così la
+   copertina resta e il titolo si legge anche su un telefono stretto. */
+.list.tight .tile{gap:7px}
+.list.tight .icon.xs{width:32px;height:32px}
+.list.tight .icon.xs .i{width:16px;height:16px}
 .tile{
   display:flex;align-items:center;gap:11px;
   padding:12px 13px;border-radius:15px;

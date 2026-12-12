@@ -1,10 +1,10 @@
-import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9';
-import { firebaseConfig } from './firebase-config.js?v=3';
-import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=10';
-import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink, ytLog, ytLogText } from './quota.js?v=5';
-import { player } from './player.js?v=17';
-import { radio as radioPlayer } from './radio.js?v=6';
-import { veglia } from './veglia.js?v=3';
+import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9698d623';
+import { firebaseConfig } from './firebase-config.js?v=10c2e541';
+import { searchSongs, hasKey, cacheStats, clearCache, fillTitles, titleFromLink } from './youtube.js?v=fc8d363e';
+import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink, ytLog, ytLogText } from './quota.js?v=6a787c9a';
+import { player } from './player.js?v=a99a661b';
+import { radio as radioPlayer } from './radio.js?v=a4acad8c';
+import { veglia } from './veglia.js?v=3f169e4a';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -82,9 +82,10 @@ function quotaCard() {
 
 let tab = 'playlists';
 let openPlaylist = null;
+let ordine = false;     // modifica dell'ordine dei brani di una playlist
 let dirty = false;
 let sheet = null;
-let search = { q: '', loading: false, results: [], error: '', fromCache: false, cachedAt: 0, includeLong: false };
+let search = { q: '', loading: false, results: [], error: '', fromCache: false, cachedAt: 0, includeLong: false, next: '' };
 let favPane = 'favs';   // 'favs' | 'history'
 let logOpen = false;    // log delle chiamate YouTube aperto in Impostazioni
 let radioQuery = '';
@@ -146,11 +147,11 @@ const radioFavId = r => (r && r.source === 'phone' ? 'pc-' + r.id : String((r &&
 const isRadioFav = id => (store.data.radioFavs || []).includes(id);
 
 async function toggleRadioFav(id) {
-  if (!id) return;
+  if (!id) return false;
   // Lo stato finale si decide prima della scrittura: se Firestore ripete la
   // transazione (due dispositivi che scrivono insieme) il risultato non cambia.
   const add = !isRadioFav(id);
-  await store.save(d => {
+  return store.save(d => {
     d.radioFavs = (d.radioFavs || []).filter(x => x !== id);
     if (add) d.radioFavs.unshift(id);
   });
@@ -161,7 +162,7 @@ async function addTrackTo(playlistId, rawTrack) {
   if (!pl || pl.deletedAt) return 'missing';
   const t = asTrack(rawTrack);
   if ((pl.trk || []).includes(t.id)) return 'exists';
-  await store.save(d => {
+  const ok = await store.save(d => {
     const target = d.playlists[playlistId];
     if (!target || target.deletedAt) return;
     target.trk = target.trk || [];
@@ -169,26 +170,26 @@ async function addTrackTo(playlistId, rawTrack) {
     target.trk.push(t.id);
     d.tracks[t.id] = { title: t.title, artist: t.artist, dur: t.dur, thumb: t.thumb };
   });
-  return 'added';
+  return ok ? 'added' : 'error';
 }
 
 async function createPlaylist(name) {
   const id = newId('pl');
-  await store.save(d => {
+  const ok = await store.save(d => {
     d.playlists[id] = { name: name || 'Nuova playlist', trk: [], createdAt: Date.now() };
   });
-  return id;
+  return { id, ok };
 }
 
 /* Il brano può arrivare come solo id (preferiti vecchi) o come oggetto intero
    (risultato di ricerca). Con l'oggetto il titolo vero finisce nel documento:
    PandaDrive mostra il nome della canzone, non il codice YouTube. */
 async function toggleFav(id, rawTrack) {
-  if (!id) return;
+  if (!id) return false;
   const known = store.data.tracks[id] || {};
   const t = asTrack({ ...known, ...(rawTrack || {}), id });
   const good = s => Boolean(String(s || '').trim()) && String(s) !== String(id);
-  await store.save(d => {
+  return store.save(d => {
     d.favorites = d.favorites || [];
     const i = d.favorites.indexOf(id);
     if (i >= 0) d.favorites.splice(i, 1);
@@ -282,6 +283,7 @@ function playlistsView() {
               <b>${esc(p.name || 'Senza nome')}</b>
               <span class="meta">${n} ${n === 1 ? 'brano' : 'brani'}${dur ? ' · ' + fmtDur(dur) : ''}</span>
             </div>
+            <button class="icon xs" data-act="play-playlist" data-id="${esc(id)}" aria-label="Riproduci la playlist">${ic('play')}</button>
             ${ic('chevron', 'chev')}
           </li>`;
         }).join('')}
@@ -324,13 +326,21 @@ function playlistView() {
     </div>
     <div class="meta-row">${quotaLine()}</div>
 
+    <button class="btn primary block" data-act="play-playlist" data-id="${esc(openPlaylist)}" ${tracks.length ? '' : 'disabled'}>${ic('play')} Riproduci tutto</button>
     <button class="btn ghost block" data-act="go-search">${ic('search')} Cerca brani da aggiungere</button>
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>Brani</h2><span class="chip">${tracks.length}</span></div>
+    <div class="card-head">
+      <h2>Brani</h2>
+      <div class="head-btns">
+        ${tracks.length > 1 ? `<button class="btn ${ordine ? 'primary' : 'ghost'} sm" data-act="reorder">${ic(ordine ? 'check' : 'up')} ${ordine ? 'Fine' : 'Riordina'}</button>` : ''}
+        <span class="chip">${tracks.length}</span>
+      </div>
+    </div>
+    ${ordine ? '<p class="muted">Tocca ↑ e ↓ per cambiare l\'ordine dei brani.</p>' : ''}
     ${tracks.length ? `
-      <ul class="list" data-queue="playlist:${esc(openPlaylist)}">
+      <ul class="list tight" data-queue="playlist:${esc(openPlaylist)}">
         ${tracks.map((t, i) => {
           const fav = isFav(t.id);
           return `
@@ -340,10 +350,13 @@ function playlistView() {
               <b>${esc(t.title || t.id)}</b>
               <span class="meta">${esc(t.artist || '')}${t.dur ? (t.artist ? ' · ' : '') + fmtDur(t.dur) : ''}</span>
             </div>
-            <button class="icon xs ${fav ? 'is-fav' : ''}" data-act="pl-fav" data-id="${esc(t.id)}" aria-label="${fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}">${ic('heart')}</button>
-            <button class="icon xs" data-act="up" data-idx="${i}" aria-label="Sposta su" ${i === 0 ? 'disabled' : ''}>${ic('up')}</button>
-            <button class="icon xs" data-act="down" data-idx="${i}" aria-label="Sposta giù" ${i === tracks.length - 1 ? 'disabled' : ''}>${ic('down')}</button>
-            <button class="icon xs" data-act="del-track" data-id="${esc(t.id)}" aria-label="Rimuovi brano">${ic('x')}</button>
+            ${ordine ? `
+              <button class="icon xs" data-act="up" data-idx="${i}" aria-label="Sposta su" ${i === 0 ? 'disabled' : ''}>${ic('up')}</button>
+              <button class="icon xs" data-act="down" data-idx="${i}" aria-label="Sposta giù" ${i === tracks.length - 1 ? 'disabled' : ''}>${ic('down')}</button>`
+            : `
+              <button class="icon xs" data-act="pl-add-to" data-id="${esc(t.id)}" aria-label="Aggiungi a un'altra playlist">${ic('plus')}</button>
+              <button class="icon xs ${fav ? 'is-fav' : ''}" data-act="pl-fav" data-id="${esc(t.id)}" aria-label="${fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}">${ic('heart')}</button>
+              <button class="icon xs" data-act="del-track" data-id="${esc(t.id)}" aria-label="Rimuovi brano">${ic('x')}</button>`}
           </li>`;
         }).join('')}
       </ul>`
@@ -359,8 +372,9 @@ function playlistView() {
     <summary>${ic('plus')} Aggiungi con link o ID YouTube</summary>
     <form data-act="add-track">
       <input name="link" placeholder="Link o ID video" autocomplete="off" required>
-      <input name="title" placeholder="Titolo" autocomplete="off" required>
-      <input name="artist" placeholder="Artista" autocomplete="off">
+      <input name="title" placeholder="Titolo (lo prendo dal link)" autocomplete="off">
+      <input name="artist" placeholder="Artista (facoltativo)" autocomplete="off">
+      <p class="muted tiny">Basta il link: titolo e artista arrivano da YouTube.</p>
       <button class="btn block" type="submit">Aggiungi brano</button>
     </form>
   </details>`;
@@ -392,11 +406,11 @@ function searchView() {
       <h2>Risultati</h2>
       <div class="row">
         ${search.fromCache ? `<span class="chip ghost">${ic('clock')} cache</span>` : ''}
-        ${search.results.length && !search.loading ? `<button class="icon xs" data-act="search-refresh" aria-label="Ripeti la ricerca su YouTube" title="Ripeti su YouTube (consuma quota)">${ic('refresh')}</button>` : ''}
+        ${search.results.length && !search.loading ? `<button class="icon xs" data-act="search-more" aria-label="Mostra altri risultati su YouTube" title="Chiede a YouTube i risultati dopo questi (consuma quota)">${ic('refresh')}</button>` : ''}
         <span class="chip">${search.results.length}</span>
       </div>
     </div>
-    ${search.fromCache ? `<p class="muted">Risultati salvati ${fmtDate(search.cachedAt)} · 0 quota usata. ${ic('refresh')} ripete la ricerca su YouTube.</p>` : ''}
+    ${search.fromCache ? `<p class="muted">Risultati salvati ${fmtDate(search.cachedAt)} · 0 quota usata.</p>` : ''}
     ${search.results.length ? `
       <ul class="list" data-queue="search">
         ${search.results.map(r => {
@@ -418,6 +432,7 @@ function searchView() {
            <b>${search.q ? 'Nessun risultato' : 'Cerca un brano'}</b>
            <span>${search.q ? 'Prova con un altro titolo o artista.' : 'Scrivi il titolo: i brani trovati li aggiungi alla playlist che vuoi.'}</span>
          </div>`}
+    ${search.results.length && !search.loading ? `<button class="btn ghost block" data-act="search-more">${ic('refresh')} Mostra altri 20 risultati</button>` : ''}
   </section>`;
 }
 
@@ -739,8 +754,8 @@ function isEditing() {
   return !!a && !!a.closest && !!a.closest('#view') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
 }
 
-function alertView(text) {
-  return `<div class="alert">${esc(text)}</div>`;
+function alertView(text, riprova) {
+  return `<div class="alert">${esc(text)}${riprova ? ' <button class="btn ghost sm" data-act="riprova">Riprova</button>' : ''}</div>`;
 }
 
 /* Titoli e artisti più lunghi della riga: il testo scorre piano avanti e
@@ -832,7 +847,7 @@ function render(force) {
   tabs.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === activeTab));
 
   let html = '';
-  if (store.error) html += alertView(store.error);
+  if (store.error) html += alertView(store.error, store.ultimaFallita);
   if (openPlaylist) html += playlistView();
   else if (tab === 'playlists') html += playlistsView();
   else if (tab === 'search') html += searchView();
@@ -852,10 +867,12 @@ async function runSearch(query, force = false) {
 
   search.loading = true;
   search.error = '';
+  search.next = '';
   render(true);
   try {
     const out = await searchSongs(q, { force, includeLong: search.includeLong });
     search.results = out.results;
+    search.next = out.nextPageToken || '';
     search.fromCache = !!out.fromCache;
     search.cachedAt = out.savedAt || 0;
     if (!out.results.length) toast(out.fromCache ? 'Nessun risultato (ricerca salvata: 0 quota)' : 'Nessun risultato');
@@ -872,7 +889,40 @@ async function runSearch(query, force = false) {
   }
 }
 
+/* «Mostra altri 20»: chiede a YouTube la pagina dopo e la aggiunge ai risultati
+   già visti. Le canzoni nuove sono altre, non le stesse di prima. */
+async function moreResults() {
+  const q = search.q;
+  if (!q || search.loading) return;
+  if (!search.next) { toast('YouTube non ha altri risultati per questa ricerca'); return; }
+
+  search.loading = true;
+  search.error = '';
+  render(true);
+  try {
+    const out = await searchSongs(q, { includeLong: search.includeLong, pageToken: search.next });
+    const visti = new Set(search.results.map(r => String(r.id)));
+    const nuovi = out.results.filter(r => !visti.has(String(r.id)));
+    search.next = out.nextPageToken || '';
+    search.results = search.results.concat(nuovi);
+    search.fromCache = false;
+    search.cachedAt = 0;
+    toast(nuovi.length ? `Altri ${nuovi.length} risultati` : 'Nessun risultato nuovo');
+  } catch (err) {
+    search.error = err && err.message ? err.message : 'Ricerca non riuscita';
+  } finally {
+    search.loading = false;
+    render(true);
+  }
+}
+
 let toastTimer = 0;
+/* Un salvataggio non riuscito non deve mai sembrare riuscito: qui il messaggio
+   diventa l'errore vero. Gli altri messaggi restano come sono. */
+function toastSalvato(msg, ok) {
+  toast(ok ? msg : (store.error || 'Modifica non salvata'));
+}
+
 function toast(msg) {
   const t = el('#toast');
   if (!t) return;
@@ -955,6 +1005,7 @@ document.addEventListener('click', async (e) => {
   if (tabBtn) {
     tab = tabBtn.dataset.tab;
     openPlaylist = null;
+    ordine = false;
     render(true);
     return;
   }
@@ -967,6 +1018,7 @@ document.addEventListener('click', async (e) => {
 
   const riga = e.target.closest('.tile[data-trk]');
   if (riga && !e.target.closest('button')) {
+    if (ordine && openPlaylist) return;   // stai riordinando: il tocco non fa partire la musica
     toccoBrano(riga);
     return;
   }
@@ -993,12 +1045,19 @@ document.addEventListener('click', async (e) => {
 
     case 'open':
       openPlaylist = node.dataset.id;
+      ordine = false;
       render(true);
       return;
 
     case 'back':
       openPlaylist = null;
+      ordine = false;
       tab = 'playlists';
+      render(true);
+      return;
+
+    case 'reorder':
+      ordine = !ordine;
       render(true);
       return;
 
@@ -1046,16 +1105,32 @@ document.addEventListener('click', async (e) => {
 
   if (act === 'hist-clear-confirm') {
     closeSheet();
-    await store.save(d => { d.history = []; });
-    toast('Cronologia svuotata');
+    const ok = await store.save(d => { d.history = []; });
     render(true);
+    toastSalvato('Cronologia svuotata', ok);
     return;
   }
 
   if (act === 'hist-fav') {
-    await toggleFav(node.dataset.id, trackOf(node.dataset.id));
-    toast(isFav(node.dataset.id) ? 'Aggiunto ai preferiti' : 'Tolto dai preferiti');
+    const prima = isFav(node.dataset.id);
+    const ok = await toggleFav(node.dataset.id, trackOf(node.dataset.id));
     render(true);
+    toastSalvato(prima ? 'Tolto dai preferiti' : 'Aggiunto ai preferiti', ok);
+    return;
+  }
+
+  if (act === 'play-playlist') {
+    const pl = store.data.playlists[node.dataset.id];
+    if (!pl || pl.deletedAt) return;
+    const brani = (pl.trk || []).map(trackOf).map(asTrack);
+    if (!brani.length) { toast('Playlist vuota'); return; }
+    radioPlayer.stop();   // una barra sola: la radio si chiude
+    player.play(brani, 0, { label: pl.name || 'Playlist' });
+    return;
+  }
+
+  if (act === 'pl-add-to') {
+    openSheet({ kind: 'add-to', track: asTrack(trackOf(node.dataset.id)) });
     return;
   }
 
@@ -1064,10 +1139,10 @@ document.addEventListener('click', async (e) => {
   if (act === 'sheet-fav' && sheet?.track) {
     const t = sheet.track;
     const wasFav = isFav(t.id);
-    await toggleFav(t.id, t);
+    const ok = await toggleFav(t.id, t);
     closeSheet();
-    toast(wasFav ? 'Tolto dai preferiti' : 'Aggiunto ai preferiti');
     render(true);
+    toastSalvato(wasFav ? 'Tolto dai preferiti' : 'Aggiunto ai preferiti', ok);
     return;
   }
 
@@ -1075,10 +1150,11 @@ document.addEventListener('click', async (e) => {
     const track = sheet.track;
     const res = await addTrackTo(node.dataset.id, track);
     closeSheet();
+    render(true);
     if (res === 'added') toast('Aggiunto alla playlist');
     else if (res === 'exists') toast('Era già in quella playlist');
+    else if (res === 'error') toastSalvato('', false);
     else toast('Playlist non disponibile');
-    render(true);
     return;
   }
 
@@ -1151,16 +1227,16 @@ document.addEventListener('click', async (e) => {
     const src = store.data.playlists[openPlaylist];
     if (!src) return;
     const id = newId('pl');
-    await store.save(d => {
+    const ok = await store.save(d => {
       d.playlists[id] = {
         name: (src.name || 'Playlist') + ' (copia)',
         trk: [...(src.trk || [])],
         createdAt: Date.now()
       };
     });
-    openPlaylist = id;
+    if (ok) openPlaylist = id;   // una copia non salvata non si apre
     render(true);
-    toast('Playlist duplicata');
+    toastSalvato('Playlist duplicata', ok);
     return;
   }
 
@@ -1172,14 +1248,14 @@ document.addEventListener('click', async (e) => {
   if (act === 'del-playlist-confirm') {
     const id = node.dataset.id;
     closeSheet();
-    await store.save(d => {
+    const ok = await store.save(d => {
       const pl = d.playlists[id];
       if (!pl) return;
       pl.deletedAt = Date.now();
     });
-    if (openPlaylist === id) openPlaylist = null;
+    if (ok && openPlaylist === id) openPlaylist = null;
     render(true);
-    toast('Playlist eliminata');
+    toastSalvato('Playlist eliminata', ok);
     return;
   }
 
@@ -1191,9 +1267,9 @@ document.addEventListener('click', async (e) => {
   if (act === 'radio-fav') {
     const id = node.dataset.id;
     const was = isRadioFav(id);
-    await toggleRadioFav(id);
-    toast(was ? 'Tolta dalle radio preferite' : 'Aggiunta alle radio preferite');
+    const ok = await toggleRadioFav(id);
     render(true);
+    toastSalvato(was ? 'Tolta dalle radio preferite' : 'Aggiunta alle radio preferite', ok);
     return;
   }
 
@@ -1213,17 +1289,17 @@ document.addEventListener('click', async (e) => {
   if (act === 'del-radio') {
     const id = node.dataset.id;
     closeSheet();
-    await store.save(d => {
+    const ok = await store.save(d => {
       d.stations = (d.stations || []).filter(s => !sameId(s.id, id));
       d.radioFavs = (d.radioFavs || []).filter(x => !sameId(x, id) && !sameId(x, 'pc-' + id));
     });
     render(true);
-    toast('Radio eliminata');
+    toastSalvato('Radio eliminata', ok);
     return;
   }
 
-  if (act === 'search-refresh') {
-    await runSearch(search.q, true);
+  if (act === 'search-more') {
+    await moreResults();
     return;
   }
 
@@ -1231,6 +1307,13 @@ document.addEventListener('click', async (e) => {
     search.includeLong = !search.includeLong;
     if (search.q.length >= 2) await runSearch(search.q);
     else render(true);
+    return;
+  }
+
+  if (act === 'riprova') {
+    const ok = await store.riprova();
+    render(true);
+    toast(ok ? 'Modifica salvata' : 'Ancora non salvata');
     return;
   }
 
@@ -1268,19 +1351,23 @@ document.addEventListener('submit', async (e) => {
   if (act === 'sheet-create') {
     const name = String(fd.get('name') || '').trim();
     if (!name) return;
-    const id = await createPlaylist(name);
+    const { id, ok } = await createPlaylist(name);
     const pending = sheet?.track ? [sheet.track] : (Array.isArray(sheet?.tracks) ? sheet.tracks : []);
     closeSheet();
+    tab = openPlaylist ? tab : 'playlists';
+    if (!ok) { render(true); toastSalvato('', false); return; }
     let added = 0;
+    let falliti = 0;
     for (const t of pending) {
       const res = await addTrackTo(id, t);
       if (res === 'added') added++;
+      else if (res === 'error') falliti++;
     }
-    if (!pending.length) toast(`Playlist «${name}» creata`);
-    else if (pending.length === 1) toast(added ? `Creata «${name}» con il brano` : `Creata «${name}»`);
-    else toast(`Creata «${name}» con ${added} brani`);
-    tab = openPlaylist ? tab : 'playlists';
     render(true);
+    const fatto = !pending.length ? `Playlist «${name}» creata`
+      : pending.length === 1 ? (added ? `Creata «${name}» con il brano` : `Creata «${name}»`)
+        : `Creata «${name}» con ${added} brani`;
+    toastSalvato(fatto, falliti === 0);
     return;
   }
 
@@ -1311,14 +1398,29 @@ document.addEventListener('submit', async (e) => {
   if (act === 'add-track' && openPlaylist) {
     const id = parseYouTubeId(fd.get('link'));
     if (!id) { toast('Link o ID YouTube non valido'); return; }
-    const title = String(fd.get('title') || '').trim();
-    if (!title) { toast('Serve il titolo del brano'); return; }
-    const artist = String(fd.get('artist') || '').trim();
-    const res = await addTrackTo(openPlaylist, { id, title, artist, thumb: thumbFor(id) });
-    if (res !== 'added') { toast(res === 'exists' ? 'Era già in questa playlist' : 'Playlist non disponibile'); return; }
-    form.reset();
-    render(true);
-    toast('Brano aggiunto');
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
+    let title = String(fd.get('title') || '').trim();
+    let artist = String(fd.get('artist') || '').trim();
+    try {
+      if (!title) {
+        // Titolo dal link: oEmbed non usa la chiave e non consuma quota.
+        const trovato = (await titleFromLink(id)) || (await fillTitles([id]))[id] || null;
+        if (trovato) {
+          title = String(trovato.title || '').trim();
+          if (!artist) artist = String(trovato.artist || '').trim();
+        }
+      }
+      if (!title) title = id;   // ripiego: il codice del video
+      const res = await addTrackTo(openPlaylist, { id, title, artist, thumb: thumbFor(id) });
+      if (res === 'error') { render(true); toastSalvato('', false); return; }
+      if (res !== 'added') { toast(res === 'exists' ? 'Era già in questa playlist' : 'Playlist non disponibile'); return; }
+      form.reset();
+      render(true);
+      toast(title === id ? 'Brano aggiunto · titolo non trovato' : 'Brano aggiunto');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
     return;
   }
 
@@ -1335,14 +1437,14 @@ document.addEventListener('submit', async (e) => {
       cat: String(fd.get('cat') || '').trim()
     };
     closeSheet();
-    await store.save(d => {
+    const ok = await store.save(d => {
       d.stations = d.stations || [];
       const at = d.stations.findIndex(s => sameId(s.id, item.id));
       if (at >= 0) d.stations[at] = { ...d.stations[at], ...item };
       else d.stations.push(item);
     });
     render(true);
-    toast('Radio salvata');
+    toastSalvato('Radio salvata', ok);
     return;
   }
 

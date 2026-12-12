@@ -1,5 +1,5 @@
 import { YOUTUBE_API_KEY } from './youtube-config.js';
-import { report } from './quota.js?v=5';
+import { report } from './quota.js?v=6a787c9a';
 
 const API = 'https://www.googleapis.com/youtube/v3';
 const SEARCH_LIMIT = 30; // risultati chiesti a YouTube (prima del filtro)
@@ -146,17 +146,19 @@ function getCached(key) {
   const savedAt = Number(entry.savedAt) || 0;
   if (!savedAt || Date.now() - savedAt >= ttlOf(entry)) return null;
 
-  const value = { savedAt, results: cleanResults(entry.results), key };
+  const value = { savedAt, results: cleanResults(entry.results), next: String(entry.next || ''), key };
   MEMORY.set(key, value);
   return value;
 }
 
-function setCached(key, results) {
+/* `next` è il segnaposto della pagina dopo: con quello si chiedono i 20
+   risultati successivi, senza rifare la ricerca da capo. */
+function setCached(key, results, next = '') {
   const savedAt = Date.now();
-  MEMORY.set(key, { savedAt, results });
+  MEMORY.set(key, { savedAt, results, next });
 
   const store = readStore();
-  store[key] = { savedAt, results };
+  store[key] = { savedAt, results, next };
 
   // tieni solo le ricerche più recenti
   const entries = Object.entries(store).sort((a, b) => (Number(b[1]?.savedAt) || 0) - (Number(a[1]?.savedAt) || 0));
@@ -218,41 +220,47 @@ export function parseISODuration(iso) {
  * Cerca su YouTube usando prima la cache (48h).
  * @returns {Promise<{results: Array, fromCache: boolean, savedAt: number}>}
  */
-export async function searchSongs(query, { limit = SEARCH_LIMIT, force = false, includeLong = false } = {}) {
+export async function searchSongs(query, { limit = SEARCH_LIMIT, force = false, includeLong = false, pageToken = '' } = {}) {
   const q = String(query || '').trim();
-  if (q.length < 2) return { results: [], fromCache: false, savedAt: 0 };
+  if (q.length < 2) return { results: [], fromCache: false, savedAt: 0, nextPageToken: '' };
   if (!YOUTUBE_API_KEY) throw new Error('Manca la chiave YouTube in js/youtube-config.js');
 
   // la ricerca con i mix lunghi ha una cache sua: stesso testo, risultati diversi
   const key = normQuery(q) + (includeLong ? '|long' : '');
-  if (!force) {
+  const pagina = String(pageToken || '');
+
+  // La cache vale solo per la prima pagina: le pagine dopo servono una volta
+  // sola e costano 100 unità come la prima.
+  if (!force && !pagina) {
     const cached = getCached(key);
     if (cached) {
       // ripulisce anche le ricerche salvate prima del filtro anti-mix
       const results = pickSongs(cached.results, q, { includeLong });
-      return { results, fromCache: true, savedAt: cached.savedAt };
+      return { results, fromCache: true, savedAt: cached.savedAt, nextPageToken: cached.next || '' };
     }
   }
 
   // stessa ricerca già in corso: si aspetta quella, non se ne fa una seconda
-  if (PENDING.has(key)) {
-    const same = await PENDING.get(key).catch(() => null);
-    if (same) return { results: same.results, fromCache: same.fromCache, savedAt: same.savedAt };
+  const attesa = key + (pagina ? '|' + pagina : '');
+  if (PENDING.has(attesa)) {
+    const same = await PENDING.get(attesa).catch(() => null);
+    if (same) return { results: same.results, fromCache: same.fromCache, savedAt: same.savedAt, nextPageToken: same.nextPageToken };
   }
 
-  const job = searchRemote(q, { limit, includeLong, key });
-  PENDING.set(key, job);
+  const job = searchRemote(q, { limit, includeLong, key, pageToken: pagina });
+  PENDING.set(attesa, job);
   try {
     return await job;
   } finally {
-    if (PENDING.get(key) === job) PENDING.delete(key);
+    if (PENDING.get(attesa) === job) PENDING.delete(attesa);
   }
 }
 
-async function searchRemote(q, { limit, includeLong, key }) {
+async function searchRemote(q, { limit, includeLong, key, pageToken = '' }) {
   // videoEmbeddable=true: solo video riproducibili in iframe, cioè quelli
   // che PandaDrive riesce a suonare davvero (evita gli errori 150/153).
   const url = `${API}/search?part=snippet&type=video&videoEmbeddable=true&maxResults=${limit}`
+    + (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '')
     + `&q=${encodeURIComponent(q)}&key=${YOUTUBE_API_KEY}`;
 
   const res = await fetch(url, { cache: 'no-store' });
@@ -274,9 +282,32 @@ async function searchRemote(q, { limit, includeLong, key }) {
   await fillDurations(items);
 
   const results = pickSongs(cleanResults(items), q, { includeLong });
+  const next = String(data.nextPageToken || '');
   // Si salva anche la lista vuota: la ricerca ripetuta non costa 100 unità.
-  setCached(key, results);
-  return { results, fromCache: false, savedAt: Date.now() };
+  // Le pagine dopo la prima non si salvano: si chiedono una volta sola.
+  if (!pageToken) setCached(key, results, next);
+  return { results, fromCache: false, savedAt: Date.now(), nextPageToken: next };
+}
+
+/* Titolo e artista di un video partendo dal solo link.
+   L'indirizzo oEmbed di YouTube risponde senza chiave e senza quota. */
+export async function titleFromLink(id) {
+  const video = String(id || '').trim();
+  if (!/^[A-Za-z0-9_-]{11}$/.test(video)) return null;
+  const url = 'https://www.youtube.com/oembed?format=json&url='
+    + encodeURIComponent('https://www.youtube.com/watch?v=' + video);
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (!data || !data.title) return null;
+    return {
+      title: decodeEntities(data.title),
+      artist: decodeEntities(data.author_name || '')
+    };
+  } catch (e) {
+    return null;   // senza rete si ripiega su videos.list o sul codice
+  }
 }
 
 /* Titoli mancanti: un brano salvato con il solo codice YouTube (vecchi

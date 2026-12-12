@@ -89,12 +89,32 @@ function segnaTasto() {
   if (n) n.disabled = at >= coda.length - 1;
 }
 
+/* Tempo scritto breve: 2:31, oppure 1:02:31 per le cose lunghe. */
+function tempoTesto(s) {
+  s = Math.max(0, Math.round(Number(s) || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+    : `${m}:${String(sec).padStart(2, '0')}`;
+}
+
 function aggiornaBarra() {
   const f = $('#plFill');
-  if (!f) return;
   const lungo = durata > 0 ? durata : Number(brano()?.dur) || 0;
   const parte = lungo > 0 ? Math.min(1, tempo / lungo) : 0;
-  f.style.width = (parte * 100).toFixed(1) + '%';
+  if (f) f.style.width = (parte * 100).toFixed(1) + '%';
+  const t = $('#plTime');
+  if (t) t.textContent = tempoTesto(tempo) + ' / ' + (lungo > 0 ? tempoTesto(lungo) : '—');
+}
+
+/* Spostati dentro il brano: frazione 0..1 della barra. */
+function seek(frac) {
+  const lungo = durata > 0 ? durata : Number(brano()?.dur) || 0;
+  if (!coda.length || lungo <= 0) return;
+  const sec = Math.max(0, Math.min(lungo - 2, frac * lungo));
+  tempo = sec;
+  ultimoTempo = Date.now();
+  aggiornaBarra();
+  cmd('seekTo', [sec, true]);
 }
 
 /* Avanza i secondi da soli mentre il player non manda aggiornamenti. */
@@ -398,6 +418,16 @@ function init() {
   if (bNext) bNext.addEventListener('click', () => prossimo(false));
   const bClose = $('#plClose');
   if (bClose) bClose.addEventListener('click', stop);
+
+  // Tocco sulla linea: si salta a quel punto. La diretta non si sposta.
+  const barra = $('#plBar');
+  if (barra) barra.addEventListener('click', e => {
+    const riquadro = $('#player');
+    if (riquadro && riquadro.classList.contains('radio')) return;
+    const r = barra.getBoundingClientRect();
+    if (r.width) seek((e.clientX - r.left) / r.width);
+  });
+
   posiziona();
   segnaTasto();
 }
@@ -407,6 +437,7 @@ export const player = {
   play,
   stop,
   toggle,
+  seek,
   next: () => prossimo(false),
   current: () => (brano() ? String(brano().id) : '')
 };

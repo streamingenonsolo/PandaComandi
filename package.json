@@ -1,0 +1,10 @@
+{
+  "name": "pandacomandi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Comandi remoti per PandaDrive: playlist, radio e preferiti (PWA)",
+  "scripts": {
+    "versioni": "node tools/cache-bust-comandi.js",
+    "controlla": "node tools/controlla-comandi.js"
+  }
+}

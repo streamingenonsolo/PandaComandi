@@ -1,4 +1,4 @@
-import { firebaseConfig, IS_CONFIGURED, ROOT } from './firebase-config.js?v=3';
+import { firebaseConfig, IS_CONFIGURED, ROOT } from './firebase-config.js?v=10c2e541';
 
 const CDN = 'https://www.gstatic.com/firebasejs/10.12.2';
 const DEMO_KEY = 'pandacomandi-demo-v1';
@@ -94,6 +94,8 @@ export const store = {
   _fb: null,
   _unsub: null,
   _subs: new Set(),
+  _coda: Promise.resolve(),   // un salvataggio alla volta: meno conflitti con l'altra app
+  ultimaFallita: null,        // ultima modifica non salvata, pronta per «Riprova»
 
   onChange(fn) {
     this._subs.add(fn);
@@ -166,10 +168,27 @@ export const store = {
     });
   },
 
-  /* Mutazione atomica: in cloud usa una transazione, in demo scrive in locale. */
+  /* Mutazione atomica: in cloud usa una transazione, in demo scrive in locale.
+     I salvataggi di questa app vanno uno alla volta: due transazioni aperte
+     insieme leggono la stessa versione del documento e Firestore deve
+     ripeterne una (il 400 in console). In fila non succede.
+     Restituisce true se il dato è salvato, false se è andato perso. */
   async save(fn) {
-    if (typeof fn !== 'function') return;
+    if (typeof fn !== 'function') return false;
+    const esegui = () => this._salva(fn);
+    const job = this._coda.then(esegui, esegui);
+    this._coda = job.then(() => {}, () => {});
+    return job;
+  },
 
+  /* Riprova l'ultima modifica non salvata. */
+  async riprova() {
+    const fn = this.ultimaFallita;
+    if (!fn) return false;
+    return this.save(fn);
+  },
+
+  async _salva(fn) {
     if (this.mode === 'demo' || !this._fb || !this.uid) {
       const next = normalize(JSON.parse(JSON.stringify(this.data)));
       fn(next);
@@ -177,8 +196,9 @@ export const store = {
       next.updatedAt = Date.now();
       this.data = next;
       try { localStorage.setItem(DEMO_KEY, JSON.stringify(next)); } catch (e) {}
+      this.ultimaFallita = null;
       this._emit();
-      return;
+      return true;
     }
 
     const { db, m } = this._fb;
@@ -198,9 +218,16 @@ export const store = {
         tx.set(ref, payload);
       });
       this.error = '';
+      this.ultimaFallita = null;
+      return true;
     } catch (err) {
-      this.error = 'Salvataggio non riuscito: ' + (err && err.message ? err.message : err);
+      /* Firestore ripete da solo la transazione quando un altro dispositivo
+         scrive nello stesso momento; se arriva qui, i tentativi sono finiti
+         e la modifica non è nel documento: la teniamo per «Riprova». */
+      this.error = 'Modifica non salvata: ' + (err && err.message ? err.message : err);
+      this.ultimaFallita = fn;
       this._emit();
+      return false;
     }
   },
 

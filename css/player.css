@@ -74,7 +74,12 @@
 /* Radio: diretta senza durata, quindi niente barra e niente brano dopo. */
 .player.radio .pl-bar,
 .player.radio #plNext{display:none}
-.pl-bar{height:3px;margin-top:auto;border-radius:2px;background:#33333f;overflow:hidden}
+.pl-bar{position:relative;height:3px;margin-top:auto;border-radius:2px;background:#33333f;overflow:hidden;cursor:pointer}
+/* La linea è sottile, il dito no: l'area del tocco è più alta. */
+.pl-bar::after{content:'';position:absolute;left:0;right:0;top:-8px;bottom:-6px}
+/* Tempo del brano: trascorso e totale. Nella diretta non c'è. */
+.pl-time{flex:none;white-space:nowrap;font-size:9px;color:var(--dim);font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.player.radio .pl-time{display:none}
 .pl-fill{display:block;height:100%;width:0;background:var(--accent);transition:width .5s linear}
 
 .pl-ctrls{display:flex;align-items:center;gap:5px;margin-top:5px}
