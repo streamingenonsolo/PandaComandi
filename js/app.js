@@ -1365,6 +1365,39 @@ document.addEventListener('focusout', (e) => {
 });
 
 document.addEventListener('pandaplayer', () => segnaAscolto());
+
+/* Avvio automatico del brano. Non tocchiamo il motore del player: quando arriva
+   un brano nuovo e il tasto mostra «Riproduci», premiamo noi quel tasto. */
+let ultimoTitolo = '';
+let ultimoIdAuto = '';
+let ultimaPressione = 0;
+
+function premiPlaySeFermo() {
+  const b = document.getElementById('plPlay');
+  if (!b || b.disabled) return;
+  if (b.getAttribute('aria-label') !== 'Riproduci') return;
+  const adesso = Date.now();
+  if (adesso - ultimaPressione < 400) return;
+  ultimaPressione = adesso;
+  b.click();
+}
+
+document.addEventListener('pandaplayer', e => {
+  const id = String((e.detail || {}).id || '');
+  if (!id || id === ultimoIdAuto) return;
+  ultimoIdAuto = id;
+  setTimeout(premiPlaySeFermo, 0);
+});
+
+const titoloPlayer = document.getElementById('plTitle');
+if (titoloPlayer) {
+  ultimoTitolo = titoloPlayer.textContent;
+  new MutationObserver(() => {
+    if (titoloPlayer.textContent === ultimoTitolo) return;
+    ultimoTitolo = titoloPlayer.textContent;
+    setTimeout(premiPlaySeFermo, 60);
+  }).observe(titoloPlayer, { childList: true, characterData: true, subtree: true });
+}
 document.addEventListener('pandavideo-toggle', () => commutaVideo());
 document.addEventListener('pandaavviso', e => toast(String(e.detail || '')));
 player.init();
