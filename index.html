@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="PandaComandi">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d0c0b'/%3E%3Cellipse cx='22' cy='24' rx='8' ry='9' fill='%23f6efe7'/%3E%3Cellipse cx='42' cy='24' rx='8' ry='9' fill='%23f6efe7'/%3E%3Cellipse cx='22' cy='26' rx='4' ry='5' fill='%23191513'/%3E%3Cellipse cx='42' cy='26' rx='4' ry='5' fill='%23191513'/%3E%3Cellipse cx='32' cy='44' rx='15' ry='12' fill='%23f6efe7'/%3E%3Cellipse cx='32' cy='48' rx='5' ry='4' fill='%23191513'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/app.css?v=8">
+<link rel="stylesheet" href="css/player.css?v=2">
 </head>
 <body>
 
@@ -32,6 +33,9 @@
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 13 4.5 4.5L19 7"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4h-4"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="m14.5 7.5 3 3"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6L19 12z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="7" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.4" y="5" width="3.6" height="14" rx="1.2"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5.5v13L16 12z"/><rect x="17.4" y="5.4" width="2.4" height="13.2" rx="1"/></symbol>
 </svg>
 
 <div class="app">
@@ -67,10 +71,30 @@
   </nav>
 </div>
 
+<div class="player" id="player" hidden>
+  <div class="pl-video">
+    <div class="pl-frame" id="plFrameHost"></div>
+    <button class="pl-cover" id="plCover" type="button" aria-label="Play o pausa"></button>
+  </div>
+  <div class="pl-side">
+    <div class="pl-top">
+      <span class="pl-now" id="plNow">In riproduzione</span>
+      <button class="pl-x" id="plClose" type="button" aria-label="Chiudi il player"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <b class="pl-title" id="plTitle"></b>
+    <span class="pl-artist" id="plArtist"></span>
+    <div class="pl-bar"><i class="pl-fill" id="plFill"></i></div>
+    <div class="pl-ctrls">
+      <button class="pl-btn main" id="plPlay" type="button" aria-label="Riproduci"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg></button>
+      <button class="pl-btn" id="plNext" type="button" aria-label="Brano successivo"><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button>
+    </div>
+  </div>
+</div>
+
 <div class="sheet" id="sheet" aria-hidden="true"></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/app.js?v=22"></script>
+<script type="module" src="js/app.js?v=24"></script>
 <script>
 // La versione di app.js viene passata al service worker a ogni caricamento:
 // quando la alzi, il service worker rifà la cache e butta quella vecchia.

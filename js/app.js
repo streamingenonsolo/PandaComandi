@@ -2,6 +2,7 @@ import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9';
 import { firebaseConfig } from './firebase-config.js?v=3';
 import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=10';
 import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink, ytLog, ytLogText } from './quota.js?v=5';
+import { player } from './player.js?v=2';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -326,11 +327,11 @@ function playlistView() {
   <section class="card">
     <div class="card-head"><h2>Brani</h2><span class="chip">${tracks.length}</span></div>
     ${tracks.length ? `
-      <ul class="list">
+      <ul class="list" data-queue="playlist:${esc(openPlaylist)}">
         ${tracks.map((t, i) => {
           const fav = isFav(t.id);
           return `
-          <li class="tile">
+          <li class="tile" data-trk="${esc(t.id)}">
             <img class="thumb" src="${esc(t.thumb || thumbFor(t.id))}" alt="" loading="lazy" width="42" height="42">
             <div class="grow">
               <b>${esc(t.title || t.id)}</b>
@@ -374,7 +375,7 @@ function searchView() {
     ${hasKey() ? '' : `<div class="alert">Manca la chiave YouTube in js/youtube-config.js: la ricerca non può partire.</div>`}
     ${search.error ? `<div class="alert">${esc(search.error)}</div>` : ''}
     ${search.loading ? '<p class="muted">Cerco su YouTube…</p>' : ''}
-    <p class="muted">Tocca ${ic('heart')} per mettere un brano nei preferiti, ${ic('plus')} per aggiungerlo a una playlist.</p>
+    <p class="muted">Tocca ${ic('heart')} per mettere un brano nei preferiti, ${ic('plus')} per aggiungerlo a una playlist. Doppio tocco per ascoltarlo qui.</p>
     <div class="row">
       <button class="btn ${search.includeLong ? 'primary' : 'ghost'} sm" data-act="search-long">${ic('clock')} ${search.includeLong ? 'Mix lunghi inclusi' : 'Solo brani (no mix lunghi)'}</button>
     </div>
@@ -394,11 +395,11 @@ function searchView() {
     </div>
     ${search.fromCache ? `<p class="muted">Risultati salvati ${fmtDate(search.cachedAt)} · 0 quota usata. ${ic('refresh')} ripete la ricerca su YouTube.</p>` : ''}
     ${search.results.length ? `
-      <ul class="list">
+      <ul class="list" data-queue="search">
         ${search.results.map(r => {
           const fav = isFav(r.id);
           return `
-          <li class="tile">
+          <li class="tile" data-trk="${esc(r.id)}">
             <img class="thumb" src="${esc(r.thumb)}" alt="" loading="lazy" width="42" height="42">
             <div class="grow">
               <b>${esc(r.title)}</b>
@@ -434,11 +435,11 @@ function favsView() {
         <button class="btn primary sm" data-act="hist-to-playlist">${ic('plus')} Salva come playlist</button>
         <button class="btn ghost sm" data-act="hist-clear">${ic('trash')} Svuota</button>
       </div>
-      <ul class="list">
+      <ul class="list" data-queue="history">
         ${hist.map(t => {
           const fav = isFav(t.id);
           return `
-          <li class="tile">
+          <li class="tile" data-trk="${esc(t.id)}">
             <img class="thumb" src="${esc(t.thumb || thumbFor(t.id))}" alt="" loading="lazy" width="42" height="42">
             <div class="grow">
               <b>${esc(t.title || t.id)}</b>
@@ -463,9 +464,9 @@ function favsView() {
     ${tabs}
     <div class="card-head"><h2>Preferiti</h2><span class="chip">${tracks.length}</span></div>
     ${tracks.length ? `
-      <ul class="list">
+      <ul class="list" data-queue="favs">
         ${tracks.map(t => `
-          <li class="tile">
+          <li class="tile" data-trk="${esc(t.id)}">
             <img class="thumb" src="${esc(t.thumb || thumbFor(t.id))}" alt="" loading="lazy" width="42" height="42">
             <div class="grow">
               <b>${esc(t.title || t.id)}</b>
@@ -820,6 +821,7 @@ function render(force) {
   mqSaveLive(view);   // i testi che scorrono riprendono dal punto in cui sono
   view.innerHTML = html;
   fitLines(view);
+  segnaAscolto();
 }
 
 async function runSearch(query, force = false) {
@@ -859,6 +861,57 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('on'), 2200);
 }
 
+/* ---------------- ascolto dei brani ---------------- */
+
+/* Il doppio tocco su una riga manda al player l'elenco intero da cui è partita,
+   così «avanti» continua nella stessa coda: playlist, ricerca, preferiti o
+   cronologia. Un tocco solo mostra come si fa. */
+let tocco = { id: '', quando: 0 };
+
+function codaDi(riga) {
+  const lista = riga.closest('.list');
+  const fonte = (lista && lista.dataset.queue) || '';
+
+  if (fonte === 'search') return { brani: search.results.map(asTrack), nome: 'Ricerca' };
+  if (fonte === 'favs') return { brani: (store.data.favorites || []).map(trackOf).map(asTrack), nome: 'Preferiti' };
+  if (fonte === 'history') return { brani: (store.data.history || []).map(trackOf).map(asTrack), nome: 'Cronologia' };
+
+  if (fonte.startsWith('playlist:')) {
+    const id = fonte.slice('playlist:'.length);
+    const pl = store.data.playlists[id];
+    if (pl && !pl.deletedAt) return { brani: (pl.trk || []).map(trackOf).map(asTrack), nome: pl.name || 'Playlist' };
+  }
+
+  return { brani: [asTrack(trackOf(riga.dataset.trk))], nome: '' };
+}
+
+function toccoBrano(riga) {
+  const id = riga.dataset.trk || '';
+  if (!id) return;
+  const adesso = Date.now();
+  const doppio = tocco.id === id && adesso - tocco.quando < 420;
+  tocco = { id: doppio ? '' : id, quando: adesso };
+
+  if (!doppio) {
+    toast('Tocca di nuovo per ascoltare');
+    return;
+  }
+
+  const { brani, nome } = codaDi(riga);
+  const indice = brani.findIndex(t => String(t.id) === String(id));
+  player.play(brani, Math.max(0, indice), { label: nome });
+}
+
+/* Segna la riga che sta suonando, senza ridisegnare la pagina. */
+function segnaAscolto() {
+  const view = el('#view');
+  if (!view) return;
+  const id = player.current();
+  view.querySelectorAll('.tile[data-trk]').forEach(li => {
+    li.classList.toggle('is-playing', !!id && li.dataset.trk === id);
+  });
+}
+
 /* ---------------- azioni ---------------- */
 
 document.addEventListener('click', async (e) => {
@@ -867,6 +920,12 @@ document.addEventListener('click', async (e) => {
     tab = tabBtn.dataset.tab;
     openPlaylist = null;
     render(true);
+    return;
+  }
+
+  const riga = e.target.closest('.tile[data-trk]');
+  if (riga && !e.target.closest('button')) {
+    toccoBrano(riga);
     return;
   }
 
@@ -1269,6 +1328,10 @@ document.addEventListener('focusout', (e) => {
   if (!e.target.closest || !e.target.closest('#view')) return;
   setTimeout(() => { if (dirty && !isEditing()) render(true); }, 0);
 });
+
+document.addEventListener('pandaplayer', () => segnaAscolto());
+document.addEventListener('pandaavviso', e => toast(String(e.detail || '')));
+player.init();
 
 store.onChange(() => { render(); repairTitles(); });
 render(true);
