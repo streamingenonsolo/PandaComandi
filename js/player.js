@@ -16,13 +16,13 @@ let sorgente = '';        // elenco di partenza
 let video = false;        // il video si vede nella barra
 let stato = -1;           // -1 fermo, 1 suona, 2 pausa, 3 in caricamento
 let giro = 0;             // numero del brano caricato
-let errore = false;       // l'ultimo brano non si è potuto caricare
 let salti = 0;            // brani saltati di fila
 let tempo = 0;            // secondi ascoltati
 let durata = 0;           // secondi del brano
 let ultimoTempo = 0;      // quando è arrivato l'ultimo tempo dal player
 let ultimaFine = 0;       // evita due «fine brano» di fila
 let timer = 0;
+let ritentativi = [];     // tentativi di avvio ancora in attesa
 
 const $ = sel => document.querySelector(sel);
 const brano = () => coda[at] || null;
@@ -41,8 +41,10 @@ function annuncia() {
 
 function posiziona() {
   const palco = $('#plStage');
+  const barra = $('#player');
   const buco = $('.pl-video');
   if (!palco) return;
+  if (barra && barra.hidden) return;   // barra chiusa: niente da sistemare
 
   if (!video || !buco) {
     palco.classList.remove('video');
@@ -154,16 +156,26 @@ function ascolta() {
   } catch (e) {}
 }
 
-/* Butta l'iframe: il brano dopo parte da zero. */
+/* I tentativi di avvio non devono ripartire dopo una pausa voluta. */
+function fermaRitentativi() {
+  ritentativi.forEach(id => clearTimeout(id));
+  ritentativi = [];
+}
+
+/* Chiude il player per bene: ferma il brano, scarica la pagina interna,
+   toglie il riquadro e svuota il palco. Dopo non resta niente. */
 function distruggi() {
+  fermaRitentativi();
   if (tela) {
+    cmd('stopVideo');
+    try { tela.src = 'about:blank'; } catch (e) {}
     try { tela.remove(); } catch (e) {}
   }
   tela = null;
   stato = -1;
   giro++;
   const palco = $('#plStage');
-  if (palco && !palco.firstElementChild) palco.innerHTML = '';
+  if (palco) palco.replaceChildren();
 }
 
 function avvia(id) {
@@ -172,7 +184,6 @@ function avvia(id) {
 
   distruggi();
   const mio = giro;
-  errore = false;
   tempo = 0;
   durata = Number(brano()?.dur) || 0;
   ultimoTempo = 0;
@@ -199,31 +210,31 @@ function avvia(id) {
   }).toString();
 
   palco.hidden = false;
-  palco.appendChild(f);
+  palco.replaceChildren(f);   // il palco ha solo il player nuovo
   tela = f;
   posiziona();
   scrivi();
 
   f.onload = () => {
     if (mio !== giro) return;
-    setTimeout(() => {
+    ritentativi.push(setTimeout(() => {
       if (mio !== giro) return;
       ascolta();
       cmd('unMute');
       cmd('setVolume', [100]);
       cmd('playVideo');
-    }, 220);
-    setTimeout(() => { if (mio === giro) ascolta(); }, 900);
+    }, 220));
+    ritentativi.push(setTimeout(() => { if (mio === giro) ascolta(); }, 900));
   };
 
   // Se resta fermo, riprova senza toccare niente.
-  [900, 1800, 3200].forEach(ms => setTimeout(() => {
+  [900, 1800, 3200].forEach(ms => ritentativi.push(setTimeout(() => {
     if (mio !== giro) return;
     if (stato === 1 || stato === 3) return;
     ascolta();
     cmd('unMute');
     cmd('playVideo');
-  }, ms));
+  }, ms)));
 
   battito(true);
   annuncia();
@@ -231,16 +242,11 @@ function avvia(id) {
 
 /* ---------- messaggi dal player ---------- */
 
-function statoDaPlayer(playerState) {
-  if (playerState === 0) return 0;
-  if (playerState === 1) return 1;
-  if (playerState === 2) return 2;
-  if (playerState === 3) return 3;
-  return stato;
-}
+const STATI = [0, 1, 2, 3];   // fine, suona, pausa, in caricamento
 
 window.addEventListener('message', e => {
   if (!tela) return;
+  if (e.source !== tela.contentWindow) return;   // messaggio di un player già buttato
   if (!/^https:\/\/(www\.)?youtube(-nocookie)?\.com$/.test(e.origin || '')) return;
 
   let d;
@@ -269,7 +275,7 @@ window.addEventListener('message', e => {
     }
     if (typeof d.info.duration === 'number' && d.info.duration > 0) durata = d.info.duration;
 
-    const s = statoDaPlayer(d.info.playerState);
+    const s = STATI.includes(d.info.playerState) ? d.info.playerState : stato;
     if (s !== stato) {
       stato = s;
       segnaTasto();
@@ -283,7 +289,6 @@ window.addEventListener('message', e => {
 
 /* Un errore di YouTube: salta il brano, con un limite. */
 function rompi() {
-  errore = true;
   if (salti < 3 && at + 1 < coda.length) {
     salti++;
     avviso('Brano non disponibile: passo al successivo');
@@ -331,6 +336,7 @@ function prossimo(auto) {
 
 function toggle() {
   if (!coda.length) return;
+  fermaRitentativi();   // un tocco dell'utente ha sempre l'ultima parola
   if (!tela) { avvia(coda[at].id); return; }
   if (stato === 1 || stato === 3) {
     cmd('pauseVideo');
@@ -338,7 +344,6 @@ function toggle() {
   } else {
     cmd('unMute');
     cmd('setVolume', [100]);
-    cmd('playVideo');
     cmd('playVideo');
     stato = 3;
   }
