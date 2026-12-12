@@ -9,6 +9,11 @@
 const EMBED = 'https://www.youtube.com/embed/';
 const PICCOLA = [48, 27];   // riquadro quando il video non si vede
 
+/* iPhone e iPad non danno l'audio a un video che parte da solo: lì il brano
+   si prepara e aspetta un tocco, che lo fa suonare subito. */
+const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
 let tela = null;          // l'iframe in ascolto
 let coda = [];            // brani in fila
 let at = 0;               // indice del brano in ascolto
@@ -24,6 +29,7 @@ let ultimaFine = 0;       // evita due «fine brano» di fila
 let timer = 0;
 let ritentativi = [];     // tentativi di avvio ancora in attesa
 let audioPronto = false;  // l'audio è già stato acceso per questo brano
+let attesaTocco = false;  // su iOS il brano aspetta un tocco per suonare
 
 const $ = sel => document.querySelector(sel);
 const brano = () => coda[at] || null;
@@ -196,7 +202,8 @@ function avvia(id) {
   ultimoTempo = 0;
   salti = 0;
   audioPronto = false;
-  stato = 3;
+  attesaTocco = IOS;
+  stato = attesaTocco ? -1 : 3;   // fermo finché il tocco non lo fa partire
 
   const f = document.createElement('iframe');
   f.id = 'pandaFrame';
@@ -204,7 +211,7 @@ function avvia(id) {
   f.setAttribute('allowfullscreen', '');
   f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
   f.src = EMBED + id + '?' + new URLSearchParams({
-    autoplay: '1',
+    autoplay: attesaTocco ? '0' : '1',
     mute: '0',
     controls: '0',
     playsinline: '1',
@@ -229,12 +236,11 @@ function avvia(id) {
       if (mio !== giro) return;
       ascolta();
       audioAcceso();
-      cmd('playVideo');
+      if (!attesaTocco) cmd('playVideo');
     }, 220));
     ritentativi.push(setTimeout(() => {
       if (mio !== giro) return;
       ascolta();
-      audioAcceso();
     }, 900));
   };
 
@@ -242,9 +248,12 @@ function avvia(id) {
   [1200, 2400, 4000].forEach(ms => ritentativi.push(setTimeout(() => {
     if (mio !== giro) return;
     ascolta();
+    if (attesaTocco) return;   // su iOS comanda il tocco
     audioAcceso();
     if (stato !== 1 && stato !== 3) cmd('playVideo');
   }, ms)));
+
+  if (attesaTocco) avviso('Tocca la copertina per ascoltare');
 
   battito(true);
   annuncia();
@@ -354,6 +363,17 @@ function toggle() {
   if (!coda.length) return;
   fermaRitentativi();   // un tocco dell'utente ha sempre l'ultima parola
   if (!tela) { avvia(coda[at].id); return; }
+
+  // Su iOS il primo tocco è quello che dà il suono: qui siamo dentro il gesto.
+  if (attesaTocco) {
+    attesaTocco = false;
+    audioAcceso();
+    cmd('playVideo');
+    stato = 3;
+    segnaTasto();
+    annuncia();
+    return;
+  }
   if (stato === 1 || stato === 3) {
     cmd('pauseVideo');
     stato = 2;
@@ -369,6 +389,7 @@ function toggle() {
 
 function stop() {
   distruggi();
+  attesaTocco = false;
   stato = -1;
   coda = [];
   at = 0;
