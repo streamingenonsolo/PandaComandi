@@ -169,6 +169,14 @@ function onReady() {
   salti = 0;
   try { yt.playVideo(); } catch (e) {}
   segnaTasto();
+  // Se il browser lascia il brano fermo (autoplay bloccato), riprova una volta.
+  const mio = giro;
+  setTimeout(() => {
+    if (mio !== giro || !yt || !pronto) return;
+    if (stato === -1 || stato === 5) {
+      try { yt.playVideo(); } catch (e) {}
+    }
+  }, 700);
 }
 
 function onStateChange(e) {
@@ -233,6 +241,7 @@ function avvia(id) {
         height: '100%',
         videoId: id,
         playerVars: {
+          autoplay: 1,
           controls: 0, playsinline: 1, rel: 0, fs: 0,
           modestbranding: 1, iv_load_policy: 3, disablekb: 1,
           origin: location.origin
