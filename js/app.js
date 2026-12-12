@@ -1372,7 +1372,13 @@ let ultimoTitolo = '';
 let ultimoIdAuto = '';
 let ultimaPressione = 0;
 
+/* iOS non dà suono a un avvio fatto dal codice: il clic partirebbe muto e
+   lascerebbe il tasto fuori fase. Lì serve un tocco vero, e basta quello. */
+const IOS_AUDIO = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
 function premiPlaySeFermo() {
+  if (IOS_AUDIO) return;
   const b = document.getElementById('plPlay');
   if (!b || b.disabled) return;
   if (b.getAttribute('aria-label') !== 'Riproduci') return;
