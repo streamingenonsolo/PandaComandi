@@ -3,7 +3,7 @@ import { firebaseConfig } from './firebase-config.js?v=3';
 import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=10';
 import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink, ytLog, ytLogText } from './quota.js?v=5';
 import { player } from './player.js?v=17';
-import { radio as radioPlayer } from './radio.js?v=5';
+import { radio as radioPlayer } from './radio.js?v=6';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -129,8 +129,9 @@ function radioList() {
 }
 
 const radioArt = r => {
-  const logo = String(r.logo || '');
-  if (/^(https?:|data:)/i.test(logo)) return `<img class="thumb round" src="${esc(logo)}" alt="" loading="lazy" width="42" height="42">`;
+  // Il logo va bene anche con percorso relativo: assets/radio-logos/aci.png.
+  const logo = String(r.logo || '').trim();
+  if (logo && !/^(javascript|vbscript|blob):/i.test(logo)) return `<img class="thumb round" src="${esc(logo)}" alt="" loading="lazy" width="42" height="42" onerror="this.remove()">`;
   return `<span class="badge-icon">${ic('radio')}</span>`;
 };
 

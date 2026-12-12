@@ -19,6 +19,14 @@ const hostDi = r => {
   try { return new URL(String(r.url || '')).host; } catch (e) { return ''; }
 };
 
+/* Il logo va bene anche con percorso relativo (assets/radio-logos/aci.png):
+   il browser lo cerca nella pagina. Resta fuori solo ciò che non è un'immagine. */
+const logoDi = r => {
+  const logo = String((r && r.logo) || '').trim();
+  if (!logo || /^(javascript|vbscript|blob):/i.test(logo)) return '';
+  return logo;
+};
+
 function mostra(visibile) {
   const barra = $('#player');
   if (barra) {
@@ -52,9 +60,11 @@ function scrivi() {
   if (artista) artista.textContent = [r && r.cat, r && hostDi(r)].filter(Boolean).join(' · ');
   const copertina = $('#plArt');
   if (copertina) {
-    const logo = r && /^(https?:|data:)/i.test(String(r.logo || '')) ? r.logo : '';
+    const logo = logoDi(r);
+    // Un file mancante non deve lasciare l'icona di immagine rotta.
+    copertina.onerror = () => { copertina.onerror = null; copertina.removeAttribute('src'); };
     if (logo) copertina.src = logo;
-    else copertina.removeAttribute('src');   // niente icona di immagine rotta
+    else copertina.removeAttribute('src');
   }
 }
 
