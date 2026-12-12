@@ -1,32 +1,28 @@
-/* Player compatto di PandaComandi (variante A): riquadro da 128 px in basso.
-   Usa il player ufficiale di YouTube (IFrame API): nessuna chiave, nessuna quota.
-   Si apre con il doppio tocco su un brano di un elenco e suona tutta la lista
-   da cui è partito.
+/* Motore audio di PandaComandi, fatto come quello di PandaDrive.
+   Un iframe semplice di YouTube (niente script esterni) riceve i comandi con
+   postMessage: playVideo, pauseVideo, unMute, setVolume. Lo stato arriva
+   indietro con i messaggi «infoDelivery».
+   L'iframe nasce dentro il tocco dell'utente, quindi parte da solo e con
+   l'audio acceso. A ogni brano il vecchio iframe viene tolto e ne nasce uno
+   nuovo: uno stato bloccato non passa al brano dopo. */
 
-   A ogni brano il player viene buttato e rifatto: uno stato vecchio (errore,
-   blocco, annuncio rimasto appeso) non passa al brano dopo. Come in PandaDrive.
+const EMBED = 'https://www.youtube.com/embed/';
+const PICCOLA = [48, 27];   // riquadro quando il video non si vede
 
-   Due modi:
-   - «Mostra video» acceso: il video 16:9 si vede nella barra.
-   - «Mostra video» spento: nella barra c'è la copertina. Il player YouTube resta
-     in un riquadro di 48×27 pixel, trasparente e sempre sopra ogni altra cosa,
-     così niente lo copre. */
-
-const API_URL = 'https://www.youtube.com/iframe_api';
-const PICCOLA = [48, 27];   // riquadro del player quando il video non si vede
-
-let apiInCorso = null;
-let yt = null;           // player YouTube
-let pronto = false;      // il player accetta comandi
-let coda = [];           // brani in fila
-let at = 0;              // indice del brano in ascolto
-let sorgente = '';       // elenco di partenza (per la scritta in alto)
-let stato = -1;          // -1 fermo, 1 suona, 2 pausa, 3 in caricamento
-let salti = 0;           // brani saltati di fila per errore
-let errore = false;      // l'ultimo brano non si è potuto caricare
-let video = false;       // il video si vede nella barra
+let tela = null;          // l'iframe in ascolto
+let coda = [];            // brani in fila
+let at = 0;               // indice del brano in ascolto
+let sorgente = '';        // elenco di partenza
+let video = false;        // il video si vede nella barra
+let stato = -1;           // -1 fermo, 1 suona, 2 pausa, 3 in caricamento
+let giro = 0;             // numero del brano caricato
+let errore = false;       // l'ultimo brano non si è potuto caricare
+let salti = 0;            // brani saltati di fila
+let tempo = 0;            // secondi ascoltati
+let durata = 0;           // secondi del brano
+let ultimoTempo = 0;      // quando è arrivato l'ultimo tempo dal player
+let ultimaFine = 0;       // evita due «fine brano» di fila
 let timer = 0;
-let giro = 0;            // numero del brano caricato: scarta le risposte vecchie
 
 const $ = sel => document.querySelector(sel);
 const brano = () => coda[at] || null;
@@ -43,8 +39,6 @@ function annuncia() {
 
 /* ---------- posizione del player ---------- */
 
-/* Con il video acceso il player sta esattamente sopra al riquadro della barra.
-   Spento, diventa 48×27 nell'angolo, trasparente e sopra a tutto. */
 function posiziona() {
   const palco = $('#plStage');
   const buco = $('.pl-video');
@@ -104,21 +98,27 @@ function segnaTasto() {
 function aggiornaBarra() {
   const f = $('#plFill');
   if (!f) return;
-  let parte = 0;
-  try {
-    const durata = (yt && yt.getDuration && yt.getDuration()) || Number(brano()?.dur) || 0;
-    const ora = (yt && yt.getCurrentTime && yt.getCurrentTime()) || 0;
-    parte = durata > 0 ? Math.min(1, ora / durata) : 0;
-  } catch (e) {
-    parte = 0;
-  }
+  const lungo = durata > 0 ? durata : Number(brano()?.dur) || 0;
+  const parte = lungo > 0 ? Math.min(1, tempo / lungo) : 0;
   f.style.width = (parte * 100).toFixed(1) + '%';
 }
 
+/* Avanza i secondi da soli mentre il player non manda aggiornamenti. */
 function battito(acceso) {
   clearInterval(timer);
   timer = 0;
-  if (acceso) timer = setInterval(aggiornaBarra, 500);
+  if (acceso) {
+    timer = setInterval(() => {
+      if (stato === 1) {
+        const adesso = Date.now();
+        if (adesso - ultimoTempo > 1200) {
+          tempo += (adesso - (ultimoTempo || adesso)) / 1000;
+          ultimoTempo = adesso;
+        }
+        aggiornaBarra();
+      }
+    }, 500);
+  }
 }
 
 function mostra(visibile) {
@@ -138,60 +138,151 @@ function mostra(visibile) {
   }
 }
 
-/* ---------- YouTube ---------- */
+/* ---------- comandi al player ---------- */
 
-function caricaApi() {
-  if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
-  if (apiInCorso) return apiInCorso;
-  apiInCorso = new Promise((ok, no) => {
-    const prima = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      if (typeof prima === 'function') prima();
-      ok(window.YT);
-    };
-    const s = document.createElement('script');
-    s.src = API_URL;
-    s.async = true;
-    s.onerror = () => { apiInCorso = null; no(new Error('script')); };
-    document.head.appendChild(s);
-    setTimeout(() => {
-      if (!(window.YT && window.YT.Player) && apiInCorso) {
-        apiInCorso = null;
-        no(new Error('tempo'));
-      }
-    }, 12000);
-  });
-  return apiInCorso;
+function cmd(func, args) {
+  if (!tela || !tela.contentWindow) return;
+  try {
+    tela.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args: args || [] }), '*');
+  } catch (e) {}
 }
 
-function onReady() {
-  pronto = true;
-  salti = 0;
-  try { yt.playVideo(); } catch (e) {}
-  segnaTasto();
-  // Se il browser lascia il brano fermo (autoplay bloccato), riprova una volta.
+function ascolta() {
+  if (!tela || !tela.contentWindow) return;
+  try {
+    tela.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 'panda', channel: 'widget' }), '*');
+  } catch (e) {}
+}
+
+/* Butta l'iframe: il brano dopo parte da zero. */
+function distruggi() {
+  if (tela) {
+    try { tela.remove(); } catch (e) {}
+  }
+  tela = null;
+  stato = -1;
+  giro++;
+  const palco = $('#plStage');
+  if (palco && !palco.firstElementChild) palco.innerHTML = '';
+}
+
+function avvia(id) {
+  const palco = $('#plStage');
+  if (!palco) return;
+
+  distruggi();
   const mio = giro;
-  setTimeout(() => {
-    if (mio !== giro || !yt || !pronto) return;
-    if (stato === -1 || stato === 5) {
-      try { yt.playVideo(); } catch (e) {}
-    }
-  }, 700);
-}
+  errore = false;
+  tempo = 0;
+  durata = Number(brano()?.dur) || 0;
+  ultimoTempo = 0;
+  salti = 0;
+  stato = 3;
 
-function onStateChange(e) {
-  if (e && e.target && e.target !== yt) return;   // player già buttato
-  stato = e.data;
-  if (stato === 1) salti = 0;
-  segnaTasto();
-  aggiornaBarra();
+  const f = document.createElement('iframe');
+  f.id = 'pandaFrame';
+  f.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
+  f.setAttribute('allowfullscreen', '');
+  f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+  f.src = EMBED + id + '?' + new URLSearchParams({
+    autoplay: '1',
+    mute: '0',
+    controls: '0',
+    playsinline: '1',
+    rel: '0',
+    modestbranding: '1',
+    iv_load_policy: '3',
+    disablekb: '1',
+    fs: '0',
+    enablejsapi: '1',
+    origin: location.origin
+  }).toString();
+
+  palco.hidden = false;
+  palco.appendChild(f);
+  tela = f;
+  posiziona();
+  scrivi();
+
+  f.onload = () => {
+    if (mio !== giro) return;
+    setTimeout(() => {
+      if (mio !== giro) return;
+      ascolta();
+      cmd('unMute');
+      cmd('setVolume', [100]);
+      cmd('playVideo');
+    }, 220);
+    setTimeout(() => { if (mio === giro) ascolta(); }, 900);
+  };
+
+  // Se resta fermo, riprova senza toccare niente.
+  [900, 1800, 3200].forEach(ms => setTimeout(() => {
+    if (mio !== giro) return;
+    if (stato === 1 || stato === 3) return;
+    ascolta();
+    cmd('unMute');
+    cmd('playVideo');
+  }, ms));
+
+  battito(true);
   annuncia();
-  if (stato === 0) prossimo(true);   // brano finito: si passa avanti
 }
 
-function onError(e) {
-  if (e && e.target && e.target !== yt) return;   // player già buttato
-  // 100 video sparito, 101/150 incorporamento non permesso
+/* ---------- messaggi dal player ---------- */
+
+function statoDaPlayer(playerState) {
+  if (playerState === 0) return 0;
+  if (playerState === 1) return 1;
+  if (playerState === 2) return 2;
+  if (playerState === 3) return 3;
+  return stato;
+}
+
+window.addEventListener('message', e => {
+  if (!tela) return;
+  if (!/^https:\/\/(www\.)?youtube(-nocookie)?\.com$/.test(e.origin || '')) return;
+
+  let d;
+  try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch (err) { return; }
+  if (!d) return;
+
+  const codice = d.errorCode !== undefined ? d.errorCode
+    : d.info && d.info.errorCode !== undefined ? d.info.errorCode
+      : d.info && d.info.code !== undefined ? d.info.code : '';
+
+  if (d.event === 'onError' || d.event === 'error' || (codice !== '' && codice !== null)) {
+    rompi();
+    return;
+  }
+
+  if (d.event === 'onReady' || d.event === 'initialDelivery') {
+    ascolta();
+    cmd('unMute');
+    cmd('setVolume', [100]);
+  }
+
+  if (d.event === 'infoDelivery' && d.info) {
+    if (typeof d.info.currentTime === 'number') {
+      tempo = d.info.currentTime;
+      ultimoTempo = Date.now();
+    }
+    if (typeof d.info.duration === 'number' && d.info.duration > 0) durata = d.info.duration;
+
+    const s = statoDaPlayer(d.info.playerState);
+    if (s !== stato) {
+      stato = s;
+      segnaTasto();
+      annuncia();
+    }
+    if (stato === 1) salti = 0;
+    if (stato === 0) prossimo(true);
+    aggiornaBarra();
+  }
+});
+
+/* Un errore di YouTube: salta il brano, con un limite. */
+function rompi() {
   errore = true;
   if (salti < 3 && at + 1 < coda.length) {
     salti++;
@@ -202,67 +293,11 @@ function onError(e) {
     return;
   }
   avviso('Questo brano non si può riprodurre qui');
-  try { if (yt && pronto) yt.stopVideo(); } catch (e) {}
   stato = -1;
   segnaTasto();
 }
 
-/* Butta il player e il suo riquadro: il brano dopo parte da zero. */
-function distruggi() {
-  if (yt) {
-    try { yt.destroy(); } catch (e) {}
-  }
-  yt = null;
-  pronto = false;
-  stato = -1;
-  const palco = $('#plStage');
-  if (palco) palco.innerHTML = '';
-}
-
-function avvia(id) {
-  const palco = $('#plStage');
-  if (!palco) return;
-  errore = false;
-  giro++;
-  const mio = giro;
-  distruggi();
-  palco.hidden = false;
-  posiziona();
-
-  caricaApi().then(YT => {
-    if (mio !== giro) return;   // nel frattempo è partito un altro brano
-    if (!yt) {
-      const punto = document.createElement('div');
-      punto.id = 'plFrame';
-      palco.innerHTML = '';
-      palco.appendChild(punto);
-      yt = new YT.Player('plFrame', {
-        width: '100%',
-        height: '100%',
-        videoId: id,
-        playerVars: {
-          autoplay: 1,
-          controls: 0, playsinline: 1, rel: 0, fs: 0,
-          modestbranding: 1, iv_load_policy: 3, disablekb: 1,
-          origin: location.origin
-        },
-        events: { onReady, onStateChange, onError }
-      });
-      return;
-    }
-    if (!pronto) return;
-    try { yt.loadVideoById(id); } catch (e) { avviso('Riproduzione non riuscita'); }
-  }).catch(() => avviso('YouTube non raggiungibile'));
-
-  // Se il browser blocca la partenza, un tocco sulla copertina o sul video la sblocca.
-  // Con un errore di YouTube l'avviso non serve: resta il messaggio dell'errore.
-  setTimeout(() => {
-    if (!coda.length || stato !== -1 || errore) return;
-    avviso(video ? 'Tocca il video per far partire' : 'Tocca la copertina per far partire');
-  }, 2600);
-}
-
-/* ---------- comandi ---------- */
+/* ---------- comandi pubblici ---------- */
 
 function play(lista, indice, opzioni) {
   const pulita = (Array.isArray(lista) ? lista : []).filter(t => t && t.id);
@@ -270,18 +305,18 @@ function play(lista, indice, opzioni) {
   coda = pulita;
   at = Math.max(0, Math.min(Number(indice) || 0, coda.length - 1));
   sorgente = (opzioni && opzioni.label) || '';
-  salti = 0;
-  stato = -1;
   mostra(true);
   scrivi();
-  battito(true);
   annuncia();
-  avvia(coda[at].id);
+  avvia(coda[at].id);   // dentro il tocco: il browser lascia partire l'audio
 }
 
 function prossimo(auto) {
   if (!coda.length) return;
   if (at + 1 < coda.length) {
+    const adesso = Date.now();
+    if (adesso - ultimaFine < 1200 && auto) return;
+    ultimaFine = adesso;
     at++;
     scrivi();
     annuncia();
@@ -289,35 +324,41 @@ function prossimo(auto) {
     return;
   }
   if (auto) {
-    try { if (yt && pronto) yt.pauseVideo(); } catch (e) {}
+    annuncia();
     avviso('Fine della coda');
   }
 }
 
 function toggle() {
   if (!coda.length) return;
-  if (!yt || !pronto) { avvia(coda[at].id); return; }
-  try {
-    if (stato === 1 || stato === 3) yt.pauseVideo();
-    else yt.playVideo();
-  } catch (e) {
-    avviso('Riproduzione non riuscita');
+  if (!tela) { avvia(coda[at].id); return; }
+  if (stato === 1 || stato === 3) {
+    cmd('pauseVideo');
+    stato = 2;
+  } else {
+    cmd('unMute');
+    cmd('setVolume', [100]);
+    cmd('playVideo');
+    cmd('playVideo');
+    stato = 3;
   }
+  segnaTasto();
+  annuncia();
 }
 
 function stop() {
-  giro++;
   distruggi();
   stato = -1;
   coda = [];
   at = 0;
   sorgente = '';
+  tempo = 0;
+  durata = 0;
   mostra(false);
   segnaTasto();
   annuncia();
 }
 
-/* Il video si vede o no nella barra. */
 function setVideo(acceso) {
   video = !!acceso;
   const riquadro = $('#player');
@@ -331,10 +372,6 @@ function setVideo(acceso) {
   }
   posiziona();
   setTimeout(posiziona, 260);
-}
-
-function videoAcceso() {
-  return video;
 }
 
 let avviato = false;
@@ -353,7 +390,7 @@ function init() {
   if (bVideo) bVideo.addEventListener('click', () => {
     document.dispatchEvent(new CustomEvent('pandavideo-toggle'));
   });
-  window.addEventListener('resize', () => { posiziona(); });
+  window.addEventListener('resize', posiziona);
   window.addEventListener('orientationchange', () => setTimeout(posiziona, 300));
   setVideo(video);
   segnaTasto();
@@ -366,6 +403,6 @@ export const player = {
   toggle,
   next: () => prossimo(false),
   setVideo,
-  videoOn: videoAcceso,
+  videoOn: () => video,
   current: () => (brano() ? String(brano().id) : '')
 };
