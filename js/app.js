@@ -3,6 +3,7 @@ import { firebaseConfig } from './firebase-config.js?v=3';
 import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=10';
 import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink, ytLog, ytLogText } from './quota.js?v=5';
 import { player } from './player.js?v=17';
+import { radio as radioPlayer } from './radio.js?v=5';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -499,7 +500,7 @@ function radioView() {
       <h2>Radio</h2>
       <button class="btn primary sm" data-act="new-radio">${ic('plus')} Nuova</button>
     </div>
-    <p class="muted">Le radio di PandaDrive. Tocca una radio per cambiarne nome, indirizzo e dettagli. Il cuore la mette nei preferiti.</p>
+    <p class="muted">Le radio di PandaDrive. Doppio tocco su una radio per ascoltarla. La matita cambia nome, indirizzo e dettagli. Il cuore la mette nei preferiti.</p>
     <form class="searchbar" data-act="radio-form">
       ${ic('search')}
       <input name="q" placeholder="Cerca una radio" value="${esc(radioQuery)}" autocomplete="off" enterkeyhint="search">
@@ -514,7 +515,7 @@ function radioView() {
     ${list.length ? `
       <ul class="list">
         ${list.map(r => `
-          <li class="tile" data-act="edit-radio" data-id="${esc(r.id)}">
+          <li class="tile" data-radio="${esc(r.id)}">
             ${radioArt(r)}
             <div class="grow">
               <b>${esc(r.name || 'Radio')}</b>
@@ -523,7 +524,7 @@ function radioView() {
             ${r.edited ? '<span class="pill">modificata</span>' : ''}
             ${r.source === 'phone' ? '<span class="pill">mia</span>' : ''}
             <button class="icon xs ${isRadioFav(radioFavId(r)) ? 'is-fav' : ''}" data-act="radio-fav" data-id="${esc(radioFavId(r))}" aria-label="${isRadioFav(radioFavId(r)) ? 'Togli dai preferiti' : 'Metti nei preferiti'}">${ic('heart')}</button>
-            ${ic('pen', 'chev')}
+            <button class="icon xs" data-act="edit-radio" data-id="${esc(r.id)}" aria-label="Modifica la radio">${ic('pen')}</button>
           </li>`).join('')}
       </ul>`
       : `<div class="empty-state">
@@ -903,7 +904,22 @@ function toccoBrano(riga) {
 
   const { brani, nome } = codaDi(riga);
   const indice = brani.findIndex(t => String(t.id) === String(id));
+  radioPlayer.stop();   // una barra sola: la radio si chiude
   player.play(brani, Math.max(0, indice), { label: nome });
+}
+
+/* Radio: un tocco non fa niente, il doppio tocco accende la diretta. */
+let toccoRadio = { id: '', quando: 0 };
+
+function doppioToccoRadio(riga) {
+  const id = riga.dataset.radio || '';
+  if (!id) return;
+  const adesso = Date.now();
+  const doppio = toccoRadio.id === id && adesso - toccoRadio.quando < 420;
+  toccoRadio = { id: doppio ? '' : id, quando: adesso };
+  if (!doppio) return;
+  const scelta = radioList().find(r => sameId(r.id, id));
+  if (scelta) radioPlayer.play(scelta);
 }
 
 /* Segna la riga che sta suonando, senza ridisegnare la pagina. */
@@ -924,6 +940,12 @@ document.addEventListener('click', async (e) => {
     tab = tabBtn.dataset.tab;
     openPlaylist = null;
     render(true);
+    return;
+  }
+
+  const rigaRadio = e.target.closest('.tile[data-radio]');
+  if (rigaRadio && !e.target.closest('button')) {
+    doppioToccoRadio(rigaRadio);
     return;
   }
 
@@ -1376,6 +1398,7 @@ if (titoloPlayer) {
 }
 document.addEventListener('pandaavviso', e => toast(String(e.detail || '')));
 player.init();
+radioPlayer.init();
 
 store.onChange(() => { render(); repairTitles(); });
 render(true);
