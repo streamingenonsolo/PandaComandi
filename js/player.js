@@ -18,7 +18,6 @@ let tela = null;          // l'iframe in ascolto
 let coda = [];            // brani in fila
 let at = 0;               // indice del brano in ascolto
 let sorgente = '';        // elenco di partenza
-let video = false;        // il video si vede nella barra
 let stato = -1;           // -1 fermo, 1 suona, 2 pausa, 3 in caricamento
 let giro = 0;             // numero del brano caricato
 let salti = 0;            // brani saltati di fila
@@ -46,28 +45,14 @@ function annuncia() {
 
 /* ---------- posizione del player ---------- */
 
+/* Il video non c'è: l'iframe resta piccolo e trasparente, solo per l'audio. */
 function posiziona() {
   const palco = $('#plStage');
-  const barra = $('#player');
-  const buco = $('.pl-video');
   if (!palco) return;
-  if (barra && barra.hidden) return;   // barra chiusa: niente da sistemare
-
-  if (!video || !buco) {
-    palco.classList.remove('video');
-    palco.style.left = '0px';
-    palco.style.top = '0px';
-    palco.style.width = PICCOLA[0] + 'px';
-    palco.style.height = PICCOLA[1] + 'px';
-    return;
-  }
-
-  const r = buco.getBoundingClientRect();
-  palco.classList.add('video');
-  palco.style.left = Math.round(r.left) + 'px';
-  palco.style.top = Math.round(r.top) + 'px';
-  palco.style.width = Math.round(r.width) + 'px';
-  palco.style.height = Math.round(r.height) + 'px';
+  palco.style.left = '0px';
+  palco.style.top = '0px';
+  palco.style.width = PICCOLA[0] + 'px';
+  palco.style.height = PICCOLA[1] + 'px';
 }
 
 /* ---------- schermo ---------- */
@@ -401,21 +386,6 @@ function stop() {
   annuncia();
 }
 
-function setVideo(acceso) {
-  video = !!acceso;
-  const riquadro = $('#player');
-  if (riquadro) riquadro.classList.toggle('senza-video', !video);
-  const b = $('#plVideo');
-  if (b) {
-    b.innerHTML = `<svg class="i" aria-hidden="true"><use href="#i-${video ? 'video' : 'video-off'}"/></svg>`;
-    b.classList.toggle('on', video);
-    b.setAttribute('aria-label', video ? 'Nascondi il video' : 'Mostra il video');
-    b.setAttribute('aria-pressed', video ? 'true' : 'false');
-  }
-  posiziona();
-  setTimeout(posiziona, 260);
-}
-
 let avviato = false;
 function init() {
   if (avviato) return;
@@ -428,13 +398,7 @@ function init() {
   if (bNext) bNext.addEventListener('click', () => prossimo(false));
   const bClose = $('#plClose');
   if (bClose) bClose.addEventListener('click', stop);
-  const bVideo = $('#plVideo');
-  if (bVideo) bVideo.addEventListener('click', () => {
-    document.dispatchEvent(new CustomEvent('pandavideo-toggle'));
-  });
-  window.addEventListener('resize', posiziona);
-  window.addEventListener('orientationchange', () => setTimeout(posiziona, 300));
-  setVideo(video);
+  posiziona();
   segnaTasto();
 }
 
@@ -444,7 +408,5 @@ export const player = {
   stop,
   toggle,
   next: () => prossimo(false),
-  setVideo,
-  videoOn: () => video,
   current: () => (brano() ? String(brano().id) : '')
 };

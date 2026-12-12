@@ -2,7 +2,7 @@ import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9';
 import { firebaseConfig } from './firebase-config.js?v=3';
 import { searchSongs, hasKey, cacheStats, clearCache, fillTitles } from './youtube.js?v=10';
 import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink, ytLog, ytLogText } from './quota.js?v=5';
-import { player } from './player.js?v=16';
+import { player } from './player.js?v=17';
 
 const el = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -543,18 +543,9 @@ function autoView() {
   const vol = Number(s.volume);
   const hasWeather = !!(w.label && String(w.label).trim());
 
-  const videoOn = player.videoOn();
-
   return `
   <section class="card">
-    <div class="card-head"><h2>Opzioni</h2><span class="chip">${videoOn ? 'video' : 'solo audio'}</span></div>
-    <button class="riga-toggle" data-act="toggle-video" role="switch" aria-checked="${videoOn ? 'true' : 'false'}">
-      <span class="testo">
-        <b>Mostra video</b>
-        <small>${videoOn ? 'La barra mostra il video 200×113.' : 'La barra mostra la copertina.'}</small>
-      </span>
-      <span class="inter ${videoOn ? 'on' : ''}" aria-hidden="true"><i></i></span>
-    </button>
+    <div class="card-head"><h2>Opzioni</h2><span class="chip">solo audio</span></div>
   </section>
 
   <section class="card">
@@ -875,23 +866,6 @@ function toast(msg) {
 }
 
 /* ---------------- ascolto dei brani ---------------- */
-
-/* «Mostra video» vale per questo dispositivo: la scelta resta nel browser,
-   non finisce nel documento condiviso con PandaDrive. Spenta di default. */
-const VIDEO_KEY = 'pandacomandi-mostra-video';
-function vuoleVideo() {
-  try { return localStorage.getItem(VIDEO_KEY) === '1'; } catch (e) { return false; }
-}
-
-/* Accende o spegne il video: lo usano il pulsante nella barra e la scelta
-   nelle Opzioni, così restano sempre d'accordo. */
-function commutaVideo() {
-  const acceso = !player.videoOn();
-  try { localStorage.setItem(VIDEO_KEY, acceso ? '1' : '0'); } catch (e) {}
-  player.setVideo(acceso);
-  render(true);
-  toast(acceso ? 'Video acceso' : 'Solo audio: copertina nella barra');
-}
 
 /* Il doppio tocco su una riga manda al player l'elenco intero da cui è partita,
    così «avanti» continua nella stessa coda: playlist, ricerca, preferiti o
@@ -1235,10 +1209,6 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
-  if (act === 'toggle-video') {
-    commutaVideo();
-    return;
-  }
 });
 
 document.addEventListener('submit', async (e) => {
@@ -1404,10 +1374,8 @@ if (titoloPlayer) {
     setTimeout(premiPlaySeFermo, 60);
   }).observe(titoloPlayer, { childList: true, characterData: true, subtree: true });
 }
-document.addEventListener('pandavideo-toggle', () => commutaVideo());
 document.addEventListener('pandaavviso', e => toast(String(e.detail || '')));
 player.init();
-player.setVideo(vuoleVideo());
 
 store.onChange(() => { render(); repairTitles(); });
 render(true);
