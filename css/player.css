@@ -74,15 +74,17 @@
 /* Radio: diretta senza durata, quindi niente barra e niente brano dopo. */
 .player.radio .pl-bar,
 .player.radio #plNext{display:none}
-.pl-bar{position:relative;height:3px;margin-top:auto;border-radius:2px;background:#33333f;overflow:hidden;cursor:pointer}
-/* La linea è sottile, il dito no: l'area del tocco è più alta. */
-.pl-bar::after{content:'';position:absolute;left:0;right:0;top:-8px;bottom:-6px}
+.pl-bar{position:relative;height:9px;flex:none;margin-top:auto;border-radius:5px;background:#33333f;overflow:hidden;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none}
+/* La barra è doppia: si prende con il dito senza fatica. L'area del tocco è anche più alta. */
+.pl-bar::after{content:'';position:absolute;left:0;right:0;top:-9px;bottom:-7px}
 /* Tempo del brano: trascorso e totale. Nella diretta non c'è. */
 .pl-time{flex:none;white-space:nowrap;font-size:9px;color:var(--dim);font-variant-numeric:tabular-nums;letter-spacing:.02em}
 .player.radio .pl-time{display:none}
-.pl-fill{display:block;height:100%;width:0;background:var(--accent);transition:width .5s linear}
+.pl-fill{display:block;height:100%;width:0;border-radius:inherit;background:var(--accent);transition:width .5s linear}
+/* Dito sulla barra: il riempimento sta esattamente sotto il dito, senza ritardo. */
+.pl-bar.dragging .pl-fill{transition:none}
 
-.pl-ctrls{display:flex;align-items:center;gap:5px;margin-top:5px}
+.pl-ctrls{display:flex;align-items:center;gap:5px;margin-top:2px}
 .pl-btn{
   width:38px;height:38px;flex:none;display:grid;place-items:center;padding:0;
   border-radius:50%;border:1px solid var(--line-2);background:#2b2b36;color:var(--txt);

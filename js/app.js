@@ -2,8 +2,8 @@ import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9698d623';
 import { firebaseConfig } from './firebase-config.js?v=10c2e541';
 import { searchSongs, hasKey, cacheStats, clearCache, fillTitles, titleFromLink } from './youtube.js?v=fc8d363e';
 import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink, ytLog, ytLogText } from './quota.js?v=6a787c9a';
-import { player } from './player.js?v=a99a661b';
-import { radio as radioPlayer } from './radio.js?v=a4acad8c';
+import { player } from './player.js?v=cd7abac5';
+import { radio as radioPlayer } from './radio.js?v=a0429dd6';
 import { veglia } from './veglia.js?v=3f169e4a';
 
 const el = sel => document.querySelector(sel);

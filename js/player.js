@@ -29,6 +29,7 @@ let timer = 0;
 let ritentativi = [];     // tentativi di avvio ancora in attesa
 let audioPronto = false;  // l'audio è già stato acceso per questo brano
 let attesaTocco = false;  // su iOS il brano aspetta un tocco per suonare
+let trascinando = false;  // il dito è sulla barra e la sposta
 
 const $ = sel => document.querySelector(sel);
 const brano = () => coda[at] || null;
@@ -97,13 +98,17 @@ function tempoTesto(s) {
     : `${m}:${String(sec).padStart(2, '0')}`;
 }
 
-function aggiornaBarra() {
+/* frac: posizione mostrata sotto il dito mentre si trascina (0..1).
+   Senza frac la barra prende la posizione vera del brano. */
+function aggiornaBarra(frac) {
+  if (trascinando && frac === undefined) return;
   const f = $('#plFill');
   const lungo = durata > 0 ? durata : Number(brano()?.dur) || 0;
-  const parte = lungo > 0 ? Math.min(1, tempo / lungo) : 0;
+  const parte = frac !== undefined ? frac : (lungo > 0 ? Math.min(1, tempo / lungo) : 0);
+  const sec = frac !== undefined ? frac * lungo : tempo;
   if (f) f.style.width = (parte * 100).toFixed(1) + '%';
   const t = $('#plTime');
-  if (t) t.textContent = tempoTesto(tempo) + ' / ' + (lungo > 0 ? tempoTesto(lungo) : '—');
+  if (t) t.textContent = tempoTesto(sec) + ' / ' + (lungo > 0 ? tempoTesto(lungo) : '—');
 }
 
 /* Spostati dentro il brano: frazione 0..1 della barra. */
@@ -419,14 +424,53 @@ function init() {
   const bClose = $('#plClose');
   if (bClose) bClose.addEventListener('click', stop);
 
-  // Tocco sulla linea: si salta a quel punto. La diretta non si sposta.
+  // Barra: si tocca o si trascina. Il riempimento segue il dito, il brano
+  // salta quando il dito si alza. La diretta non si sposta.
   const barra = $('#plBar');
-  if (barra) barra.addEventListener('click', e => {
-    const riquadro = $('#player');
-    if (riquadro && riquadro.classList.contains('radio')) return;
-    const r = barra.getBoundingClientRect();
-    if (r.width) seek((e.clientX - r.left) / r.width);
-  });
+  if (barra) {
+    const punto = e => {
+      const r = barra.getBoundingClientRect();
+      if (!r.width) return 0;
+      return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    };
+    const pronta = () => {
+      const riquadro = $('#player');
+      if (riquadro && riquadro.classList.contains('radio')) return false;
+      return coda.length > 0;
+    };
+
+    barra.addEventListener('pointerdown', e => {
+      if (!pronta()) return;
+      trascinando = true;
+      barra.classList.add('dragging');
+      try { barra.setPointerCapture(e.pointerId); } catch (errore) {}
+      aggiornaBarra(punto(e));
+      e.preventDefault();
+    });
+
+    barra.addEventListener('pointermove', e => {
+      if (!trascinando) return;
+      aggiornaBarra(punto(e));
+      e.preventDefault();
+    });
+
+    barra.addEventListener('pointerup', e => {
+      if (!trascinando) return;
+      const frac = punto(e);
+      trascinando = false;
+      barra.classList.remove('dragging');
+      try { barra.releasePointerCapture(e.pointerId); } catch (errore) {}
+      seek(frac);
+    });
+
+    // Dito tolto senza lasciare (chiamata, gesto di sistema): si torna al vero punto.
+    barra.addEventListener('pointercancel', () => {
+      if (!trascinando) return;
+      trascinando = false;
+      barra.classList.remove('dragging');
+      aggiornaBarra();
+    });
+  }
 
   posiziona();
   segnaTasto();

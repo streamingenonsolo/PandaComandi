@@ -3,7 +3,7 @@
    Cambia solo il motore: qui c'è un semplice elemento audio, non un video.
    La barra è una sola: quando parte una radio, la musica si chiude. */
 
-import { player } from './player.js?v=a99a661b';
+import { player } from './player.js?v=cd7abac5';
 
 let audio = null;     // l'elemento che suona
 let stazione = null;  // la radio accesa
