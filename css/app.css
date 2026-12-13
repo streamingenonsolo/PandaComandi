@@ -135,6 +135,12 @@ body.sheet-open{overflow:hidden}
 .tile .mq>.mq-t{display:inline-block;animation:mq var(--mq-dur,9s) ease-in-out infinite alternate;will-change:transform}
 @keyframes mq{0%,10%{transform:translateX(0)}90%,100%{transform:translateX(var(--mq-x,0px))}}
 .tile .chev{color:var(--dim);width:18px;height:18px}
+/* Playlist che ha già il brano: si colora, così si vede subito dove si trova. */
+.tile.is-in-pl{border-color:rgba(255,180,84,.45);background:#1a1712}
+.tile.is-in-pl b{color:var(--accent-2)}
+.tile.is-in-pl .meta{color:#c9a274}
+.tile.is-in-pl .chev{color:var(--accent-2)}
+.in-pl-txt{color:var(--accent-2)}
 .thumb{width:44px;height:44px;border-radius:12px;object-fit:cover;background:#26262e;flex:none;border:1px solid #2b2b33}
 .thumb.round{border-radius:50%}
 /* Logo della radio: rientra tutto nel riquadro tondo, senza tagli. */

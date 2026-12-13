@@ -648,20 +648,26 @@ function sheetBody() {
   if (sheet.kind === 'add-to') {
     const pls = livePlaylists();
     const fav = isFav(sheet.track.id);
+    const mette = p => Array.isArray(p.trk) && p.trk.includes(sheet.track.id);
+    const gia = pls.filter(([, p]) => mette(p)).map(([, p]) => p.name || 'Senza nome');
     return `
       <p class="muted">Dove metto «${esc(sheet.track.title)}»?</p>
+      ${gia.length ? `<p class="muted">Già in <b class="in-pl-txt">${esc(gia.join(', '))}</b></p>` : ''}
       <button class="btn ${fav ? 'primary' : 'ghost'} block" data-act="sheet-fav" data-id="${esc(sheet.track.id)}">${ic('heart')} ${fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}</button>
       ${pls.length ? `
         <ul class="list">
-          ${pls.map(([id, p]) => `
-            <li class="tile" data-act="sheet-add" data-id="${esc(id)}">
-              <span class="badge-icon">${ic('playlist')}</span>
+          ${pls.map(([id, p]) => {
+            const dentro = mette(p);
+            return `
+            <li class="tile${dentro ? ' is-in-pl' : ''}" data-act="sheet-add" data-id="${esc(id)}">
+              <span class="badge-icon">${ic(dentro ? 'check' : 'playlist')}</span>
               <div class="grow">
                 <b>${esc(p.name || 'Senza nome')}</b>
-                <span class="meta">${(p.trk || []).length} brani</span>
+                <span class="meta">${(p.trk || []).length} ${(p.trk || []).length === 1 ? 'brano' : 'brani'}${dentro ? ' · già dentro' : ''}</span>
               </div>
-              ${ic('plus', 'chev')}
-            </li>`).join('')}
+              ${ic(dentro ? 'check' : 'plus', 'chev')}
+            </li>`;
+          }).join('')}
         </ul>`
         : `<div class="empty-state">${ic('playlist')}<b>Nessuna playlist</b><span>Creane una e il brano ci finisce subito.</span></div>`}
       <button class="btn ghost block" data-act="sheet-new">${ic('plus')} Nuova playlist</button>`;
@@ -858,6 +864,9 @@ function render(force) {
   view.innerHTML = html;
   fitLines(view);
   segnaAscolto();
+
+  /* Il foglio «Aggiungi a…» resta aggiornato se le playlist arrivano dal cloud. */
+  if (sheet && sheet.kind === 'add-to') renderSheet();
 }
 
 async function runSearch(query, force = false) {
