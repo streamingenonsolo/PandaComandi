@@ -15,6 +15,7 @@ export function emptyData() {
     },
     playlists: {},   // id -> { name, trk:[trackId], createdAt, deletedAt? }
     tracks: {},      // trackId -> { title, artist, dur, thumb }  (ex db.tmap)
+    moved: {},       // vecchioId -> nuovoId: brani che hanno cambiato link
     favorites: [],   // [trackId]
     history: [],     // [trackId] ultimi ascoltati in auto (max 60, scritti da PandaDrive)
     radioFavs: [],   // [stationId] radio preferite, condivise con PandaDrive
@@ -47,6 +48,7 @@ export function normalize(raw) {
   }
   if (raw.playlists && typeof raw.playlists === 'object') out.playlists = raw.playlists;
   if (raw.tracks && typeof raw.tracks === 'object') out.tracks = raw.tracks;
+  if (raw.moved && typeof raw.moved === 'object') out.moved = raw.moved;
   if (Array.isArray(raw.favorites)) out.favorites = raw.favorites.filter(id => typeof id === 'string' && id);
   if (Array.isArray(raw.history)) out.history = raw.history.filter(id => typeof id === 'string' && id).slice(0, 60);
   if (Array.isArray(raw.radioFavs)) out.radioFavs = raw.radioFavs.filter(id => typeof id === 'string' && id);

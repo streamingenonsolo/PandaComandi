@@ -117,8 +117,8 @@ body.sheet-open{overflow:hidden}
 .list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
 /* Riga con più tasti (i brani di una playlist): spazi più stretti, così la
    copertina resta e il titolo si legge anche su un telefono stretto. */
-.list.tight .tile{gap:7px}
-.list.tight .icon.xs{width:32px;height:32px}
+.list.tight .tile{gap:5px}
+.list.tight .icon.xs{width:28px;height:28px}
 .list.tight .icon.xs .i{width:16px;height:16px}
 .tile{
   display:flex;align-items:center;gap:11px;

@@ -1,4 +1,4 @@
-import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=9698d623';
+import { store, newId, parseYouTubeId, thumbFor } from './store.js?v=4fffde87';
 import { firebaseConfig } from './firebase-config.js?v=10c2e541';
 import { searchSongs, hasKey, cacheStats, clearCache, fillTitles, titleFromLink } from './youtube.js?v=fc8d363e';
 import { QUOTA_LIMITS, SEARCH_COST, todayQuota, quotaTotal, quotaLeft, nextPacificReset, addSpend, putComandi, setQuotaSink, ytLog, ytLogText } from './quota.js?v=6a787c9a';
@@ -356,6 +356,7 @@ function playlistView() {
             : `
               <button class="icon xs" data-act="pl-add-to" data-id="${esc(t.id)}" aria-label="Aggiungi a un'altra playlist">${ic('plus')}</button>
               <button class="icon xs ${fav ? 'is-fav' : ''}" data-act="pl-fav" data-id="${esc(t.id)}" aria-label="${fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}">${ic('heart')}</button>
+              <button class="icon xs" data-act="edit-track" data-id="${esc(t.id)}" aria-label="Modifica brano">${ic('pen')}</button>
               <button class="icon xs" data-act="del-track" data-id="${esc(t.id)}" aria-label="Rimuovi brano">${ic('x')}</button>`}
           </li>`;
         }).join('')}
@@ -424,6 +425,7 @@ function searchView() {
             </div>
             <button class="icon xs ${fav ? 'is-fav' : ''}" data-act="search-fav" data-id="${esc(r.id)}" aria-label="${fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}">${ic('heart')}</button>
             <button class="icon" data-act="search-add" data-id="${esc(r.id)}" aria-label="Aggiungi a una playlist">${ic('plus')}</button>
+            <button class="icon xs" data-act="edit-track" data-id="${esc(r.id)}" aria-label="Modifica brano">${ic('pen')}</button>
           </li>`;
         }).join('')}
       </ul>`
@@ -465,6 +467,7 @@ function favsView() {
             </div>
             <button class="icon xs ${fav ? 'is-fav' : ''}" data-act="hist-fav" data-id="${esc(t.id)}" aria-label="${fav ? 'Togli dai preferiti' : 'Aggiungi ai preferiti'}">${ic('heart')}</button>
             <button class="icon xs" data-act="hist-add-to" data-id="${esc(t.id)}" aria-label="Aggiungi a una playlist">${ic('plus')}</button>
+            <button class="icon xs" data-act="edit-track" data-id="${esc(t.id)}" aria-label="Modifica brano">${ic('pen')}</button>
             <button class="icon xs" data-act="hist-del" data-id="${esc(t.id)}" aria-label="Togli dalla cronologia">${ic('x')}</button>
           </li>`;
         }).join('')}
@@ -492,6 +495,7 @@ function favsView() {
             </div>
             <button class="icon xs" data-act="fav-add-to" data-id="${esc(t.id)}" aria-label="Aggiungi a una playlist">${ic('plus')}</button>
             <button class="icon xs is-fav" data-act="del-fav" data-id="${esc(t.id)}" aria-label="Togli dai preferiti">${ic('heart')}</button>
+            <button class="icon xs" data-act="edit-track" data-id="${esc(t.id)}" aria-label="Modifica brano">${ic('pen')}</button>
           </li>`).join('')}
       </ul>`
       : `<div class="empty-state">
@@ -673,6 +677,24 @@ function sheetBody() {
       <button class="btn ghost block" data-act="sheet-new">${ic('plus')} Nuova playlist</button>`;
   }
 
+  if (sheet.kind === 'edit-track') {
+    const t = sheet.track || {};
+    return `
+      <form class="stack" data-act="edit-track-save" data-id="${esc(t.id)}">
+        <label class="field"><span>Link o ID YouTube</span>
+          <input name="link" value="${esc(t.id ? 'https://youtu.be/' + t.id : '')}" placeholder="Link o ID video" autocomplete="off" inputmode="url">
+        </label>
+        <label class="field"><span>Titolo</span>
+          <input name="title" value="${esc(t.title || '')}" placeholder="Titolo" required autocomplete="off" maxlength="120">
+        </label>
+        <label class="field"><span>Artista</span>
+          <input name="artist" value="${esc(t.artist || '')}" placeholder="Artista" autocomplete="off" maxlength="120">
+        </label>
+        <p class="muted tiny">Se cambi il link, il brano prende il nuovo video. Titolo e artista valgono per tutte le playlist, i preferiti e PandaDrive.</p>
+        <button class="btn primary block" type="submit">${ic('check')} Salva brano</button>
+      </form>`;
+  }
+
   if (sheet.kind === 'confirm-history') {
     return `
       <p class="muted">Svuotare la cronologia degli ascolti in auto? I brani restano nelle playlist.</p>
@@ -729,7 +751,7 @@ function renderSheet() {
     return;
   }
 
-  const titles = { 'new-playlist': 'Nuova playlist', 'add-to': 'Aggiungi a…', 'confirm-delete': 'Eliminare la playlist?', 'confirm-history': 'Svuotare la cronologia?', 'radio': sheet.station ? 'Modifica radio' : 'Nuova radio' };
+  const titles = { 'new-playlist': 'Nuova playlist', 'add-to': 'Aggiungi a…', 'edit-track': 'Modifica brano', 'confirm-delete': 'Eliminare la playlist?', 'confirm-history': 'Svuotare la cronologia?', 'radio': sheet.station ? 'Modifica radio' : 'Nuova radio' };
   host.classList.add('open');
   host.setAttribute('aria-hidden', 'false');
   document.body.classList.add('sheet-open');
@@ -1295,6 +1317,13 @@ document.addEventListener('click', async (e) => {
     return;
   }
 
+  if (act === 'edit-track') {
+    const id = node.dataset.id;
+    if (!id) return;
+    openSheet({ kind: 'edit-track', track: asTrack(trackOf(id)) });
+    return;
+  }
+
   if (act === 'del-radio') {
     const id = node.dataset.id;
     closeSheet();
@@ -1412,11 +1441,12 @@ document.addEventListener('submit', async (e) => {
     let title = String(fd.get('title') || '').trim();
     let artist = String(fd.get('artist') || '').trim();
     try {
-      if (!title) {
-        // Titolo dal link: oEmbed non usa la chiave e non consuma quota.
+      // Titolo e artista dal link: oEmbed non usa la chiave e non consuma quota.
+      // Ogni campo vuoto si riempie, anche se l'altro è scritto a mano.
+      if (!title || !artist) {
         const trovato = (await titleFromLink(id)) || (await fillTitles([id]))[id] || null;
         if (trovato) {
-          title = String(trovato.title || '').trim();
+          if (!title) title = String(trovato.title || '').trim();
           if (!artist) artist = String(trovato.artist || '').trim();
         }
       }
@@ -1430,6 +1460,57 @@ document.addEventListener('submit', async (e) => {
     } finally {
       if (btn) btn.disabled = false;
     }
+    return;
+  }
+
+  if (act === 'edit-track-save') {
+    const oldId = String(form.dataset.id || '');
+    if (!oldId) return;
+    const link = String(fd.get('link') || '').trim();
+    // Senza link resta l'id di prima; con un link nuovo cambia il video.
+    const id = link ? parseYouTubeId(link) : oldId;
+    if (!id) { toast('Link o ID YouTube non valido'); return; }
+    const title = String(fd.get('title') || '').trim() || id;
+    const artist = String(fd.get('artist') || '').trim();
+    closeSheet();
+    const ok = await store.save(d => {
+      d.tracks = d.tracks || {};
+      const prev = d.tracks[oldId] || {};
+      // Lo stesso brano vive in un solo posto (d.tracks): qui cambia per tutte le liste.
+      if (id !== oldId) delete d.tracks[oldId];
+      d.tracks[id] = {
+        title,
+        artist,
+        dur: Number(prev.dur) || 0,
+        thumb: id === oldId ? (prev.thumb || thumbFor(id)) : thumbFor(id)
+      };
+      if (id !== oldId) {
+        const scambia = lista => {
+          const out = [];
+          for (const x of Array.isArray(lista) ? lista : []) {
+            const y = x === oldId ? id : x;
+            if (!out.includes(y)) out.push(y);
+          }
+          return out;
+        };
+        Object.values(d.playlists || {}).forEach(p => {
+          if (p && Array.isArray(p.trk)) p.trk = scambia(p.trk);
+        });
+        d.favorites = scambia(d.favorites);
+        d.history = scambia(d.history);
+        /* Il vecchio id non deve tornare da un apparecchio che non ha ancora
+           sincronizzato: resta scritto qui che è diventato il nuovo id. */
+        d.moved = d.moved || {};
+        for (const [vecchio, nuovo] of Object.entries(d.moved)) {
+          if (nuovo === oldId) d.moved[vecchio] = id;
+        }
+        d.moved[oldId] = id;
+        const chiavi = Object.keys(d.moved);
+        for (const k of chiavi.slice(0, Math.max(0, chiavi.length - 200))) delete d.moved[k];
+      }
+    });
+    render(true);
+    toastSalvato(id === oldId ? 'Brano aggiornato' : 'Brano aggiornato con il nuovo link', ok);
     return;
   }
 
